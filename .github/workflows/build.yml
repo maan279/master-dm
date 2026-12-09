@@ -155,13 +155,18 @@ jobs:
           SHA="$(cut -d' ' -f1 MasterDM.apk.sha256)"
           cp engines-versions.json versions.json
           gh release delete latest --yes --cleanup-tag || true
+          # Rolling build of main, marked as a pre-release so it never takes the "Latest" spot
+          # from the versioned releases (vX.Y.Z) that the README and the app's Share link point to.
           gh release create latest MasterDM.apk MasterDM.apk.sha256 \
-            --title "Master DM (latest)" \
-            --notes "Official build by MaaNn. Verify before installing.
+            --prerelease --latest=false \
+            --title "Master DM (development build)" \
+            --notes "Development build of the newest code on main, by MaaNn. For the stable version use the release marked Latest.
+          Verify before installing.
           Signing certificate SHA-256: $FP
           APK SHA-256: $SHA
           Check: apksigner verify --print-certs MasterDM.apk  (the certificate digest must match the line above)."
           gh release delete engines --yes --cleanup-tag || true
           gh release create engines engines.zip engines.sig versions.json \
+            --latest=false \
             --title "Engines (auto-update source)" \
             --notes "Signed engine bundle read by the app's updater. Rebuilt every Monday."
