@@ -22,6 +22,15 @@ Six powerful download engines in one calm, modern app.
 
 ### [⬇️ Download the latest APK](https://github.com/maan279/master-dm/releases/latest)
 
+<br>
+
+<img src="docs/screenshots/1-home.png" width="200" alt="Home: paste a link and pick an engine">&nbsp;
+<img src="docs/screenshots/2-engine-settings.png" width="200" alt="Engine settings: connections and pieces">&nbsp;
+<img src="docs/screenshots/3-settings.png" width="200" alt="Settings: the six engines and download rules">&nbsp;
+<img src="docs/screenshots/4-about.png" width="200" alt="About page">
+
+<sub><b>Home</b> · <b>Engine settings</b> · <b>Settings</b> · <b>About</b></sub>
+
 </div>
 
 ---
