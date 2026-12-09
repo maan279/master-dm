@@ -246,17 +246,20 @@ object AppSettings {
     private fun sp(ctx: Context) = ctx.getSharedPreferences("masterdm_app", Context.MODE_PRIVATE)
     fun autoUpdate(ctx: Context) = sp(ctx).getBoolean("auto_update", true)
     fun setAutoUpdate(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("auto_update", v).apply()
-    /** Optional GitHub token, only needed when the repo that builds the engines is private. */
-    fun token(ctx: Context): String = SecureStore.decrypt(sp(ctx).getString("gh_token_enc", "") ?: "")
-    fun setToken(ctx: Context, v: String) {
-        val enc = runCatching { SecureStore.encrypt(v.trim()) }.getOrDefault("")
-        sp(ctx).edit().remove("gh_token").putString("gh_token_enc", enc).apply()
+    /**
+     * The repository is fixed at build time (the one that built this APK): engine updates, About links
+     * and problem reports always go there. It is public, so no token is needed.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun repo(ctx: Context): String = BuildConfig.REPO_SLUG
+
+    /** Earlier versions let the user type a repo and a token; erase anything they saved. */
+    fun forgetOldGithubSettings(ctx: Context) {
+        val p = sp(ctx)
+        if (p.contains("repo") || p.contains("gh_token") || p.contains("gh_token_enc")) {
+            p.edit().remove("repo").remove("gh_token").remove("gh_token_enc").apply()
+        }
     }
-    fun repo(ctx: Context): String {
-        val saved = sp(ctx).getString("repo", "") ?: ""
-        return if (saved.isNotBlank()) saved else BuildConfig.REPO_SLUG
-    }
-    fun setRepo(ctx: Context, v: String) = sp(ctx).edit().putString("repo", v.trim()).apply()
     /** How many downloads run at once; the rest wait in the queue. */
     fun maxParallel(ctx: Context) = sp(ctx).getInt("max_parallel", 3)
     fun setMaxParallel(ctx: Context, v: Int) = sp(ctx).edit().putInt("max_parallel", v.coerceIn(1, 8)).apply()

@@ -77,7 +77,7 @@ You can also open an issue directly: [new issue](../../issues/new).
 - Private keys live only in GitHub secrets and your offline backup; the app and repo hold public parts only.
 - Every release shows the signing fingerprint; the app's About tab shows the installed copy's. A different fingerprint means it is not your build.
 - Engine updates need a valid signature from your key, a matching SHA-256, and a start-up test; the old set is kept for Roll back.
-- Passwords and cookies are hidden in logs; saved download list and the GitHub token are encrypted on the phone; the Wi-Fi + data proxy only accepts the engine that started it (random password per download).
+- Passwords and cookies are hidden in logs; the saved download list is encrypted on the phone; the app has no GitHub login or token at all; the Wi-Fi + data proxy only accepts the engine that started it (random password per download).
 - Nothing inside an app can stop someone modifying their own copy. Such a copy has a different fingerprint, shows "Unofficial build", cannot update over yours and cannot receive your engine updates. See SECURITY.md.
 
 ## Honest limits
@@ -135,7 +135,7 @@ You can also share a link from your browser to Master DM.
 
 ### 5. Engine updates (nothing to do)
 The build also publishes the engines as a release named `engines`. The app reads it by itself.
-- Public repo: nothing to do. Private repo: open **Settings** in the app and paste a GitHub token (GitHub -> Settings -> Developer settings -> Fine-grained tokens -> this repo only, permission "Contents: Read-only"). The token is stored encrypted on the phone. The repo name is already filled in.
+- Nothing to do. The app always uses the repository it was built from (set at build time), so keep that repository **public**. There is no repo or token box in the app.
 - The app installs an engine update only if its signature matches your engine-update key, so nobody else can push engines to your users.
 - A new APK (new app features) only comes from you re-running the build: `gh workflow run build.yml`, then step 4 again.
 

@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -515,8 +514,6 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     val st by Updater.state.collectAsState()
     var auto by remember { mutableStateOf(AppSettings.autoUpdate(ctx)) }
-    var repo by remember { mutableStateOf(AppSettings.repo(ctx)) }
-    var token by remember { mutableStateOf(AppSettings.token(ctx)) }
 
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.refreshLocal(ctx) } }
 
@@ -578,19 +575,9 @@ fun SettingsScreen() {
                     OutlinedButton(enabled = !st.busy, onClick = { scope.launch { Updater.rollBack(ctx) } }) { Text("Roll back") }
                 }
             }
-            OutlinedTextField(
-                value = repo, onValueChange = { repo = it; AppSettings.setRepo(ctx, it) },
-                label = { Text("GitHub repo that builds the engines (owner/repo)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(20.dp)
-            )
-            OutlinedTextField(
-                value = token, onValueChange = { token = it; AppSettings.setToken(ctx, it) },
-                label = { Text("GitHub token (only if the repo is private)") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(20.dp),
-                visualTransformation = PasswordVisualTransformation()
-            )
             Text(
-                "A weekly GitHub build refreshes the engines. The app downloads them, checks their SHA-256, " +
+                "A weekly GitHub build refreshes the engines. The app downloads them from the official Master DM " +
+                    "repository, accepts them only if they carry the official signature, checks their SHA-256, " +
                     "tests that they start, and keeps the old set so Roll back works. Updating waits while a download is running.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -15,8 +15,8 @@ android {
         // It also keeps classic shared-storage access working for the
         // download folder. This is a sideloaded personal app, not a Play Store one.
         targetSdk = 28
-        versionCode = 5
-        versionName = "2.0.3"
+        versionCode = 6
+        versionName = "2.0.4"
         // "owner/repo" of the GitHub repo that builds the engines; the app downloads engine updates from it.
         val repoSlug = (project.findProperty("repoSlug") as String?) ?: ""
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")

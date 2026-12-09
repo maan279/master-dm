@@ -59,10 +59,9 @@ object Updater {
         _state.value = _state.value.copy(status = s, busy = busy)
     }
 
-    /** Opens a GitHub URL. The token is only sent to GitHub itself, never to the storage host it redirects to. */
-    private fun open(url: String, token: String, accept: String): HttpURLConnection {
+    /** Opens a GitHub URL, following redirects to GitHub's file storage. */
+    private fun open(url: String, accept: String): HttpURLConnection {
         var u = url
-        var tok = token
         repeat(6) {
             val c = URL(u).openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false
@@ -70,18 +69,16 @@ object Updater {
             c.readTimeout = 60000
             c.setRequestProperty("Accept", accept)
             c.setRequestProperty("User-Agent", "MasterDM")
-            if (tok.isNotBlank()) c.setRequestProperty("Authorization", "Bearer $tok")
             val code = c.responseCode
             if (code in 300..399) {
                 u = c.getHeaderField("Location") ?: throw IllegalStateException("Redirect without a target")
-                tok = ""
                 c.disconnect()
             } else if (code in 200..299) {
                 return c
             } else {
                 val hint = when (code) {
-                    404 -> " (repo or 'engines' release not found; if the repo is private, add a token in Settings)"
-                    401, 403 -> " (access denied; check the token in Settings)"
+                    404 -> " (the 'engines' release was not found; try again later)"
+                    401, 403 -> " (GitHub refused the request, maybe its hourly limit; try again later)"
                     else -> ""
                 }
                 throw IllegalStateException("GitHub answered $code$hint")
@@ -94,9 +91,8 @@ object Updater {
 
     private fun fetchRemote(ctx: Context): Remote {
         val repo = AppSettings.repo(ctx)
-        if (repo.isBlank()) throw IllegalStateException("No GitHub repo set. Enter owner/repo in Settings.")
-        val token = AppSettings.token(ctx)
-        val rel = open("https://api.github.com/repos/$repo/releases/tags/engines", token, "application/vnd.github+json")
+        if (repo.isBlank()) throw IllegalStateException("This build does not know its GitHub repository, so it cannot update engines.")
+        val rel = open("https://api.github.com/repos/$repo/releases/tags/engines", "application/vnd.github+json")
             .let { c -> c.inputStream.use { JSONObject(it.readBytes().toString(Charsets.UTF_8)) } }
         val assets = rel.getJSONArray("assets")
         var verUrl = ""
@@ -112,7 +108,7 @@ object Updater {
         }
         if (sigUrl.isEmpty()) throw IllegalStateException("The engine bundle has no signature, so it will not be installed.")
         if (verUrl.isEmpty() || zipUrl.isEmpty()) throw IllegalStateException("The 'engines' release has no engines.zip / versions.json yet.")
-        val j = open(verUrl, token, "application/octet-stream").let { c ->
+        val j = open(verUrl, "application/octet-stream").let { c ->
             c.inputStream.use { JSONObject(it.readBytes().toString(Charsets.UTF_8)) }
         }
         val m = linkedMapOf<String, String>()
@@ -159,7 +155,7 @@ object Updater {
                 return@withContext false
             }
             // download
-            val c = open(r.zipUrl, AppSettings.token(ctx), "application/octet-stream")
+            val c = open(r.zipUrl, "application/octet-stream")
             val total = c.contentLengthLong
             val md = MessageDigest.getInstance("SHA-256")
             var got = 0L
@@ -191,7 +187,7 @@ object Updater {
                 throw IllegalStateException("This build has no official update key inside it, so updates are switched off.")
             }
             say("Checking signature...")
-            val sig = open(r.sigUrl, AppSettings.token(ctx), "application/octet-stream").inputStream.use { it.readBytes() }
+            val sig = open(r.sigUrl, "application/octet-stream").inputStream.use { it.readBytes() }
             if (!Integrity.verifyBundle(ctx, zip, sig)) {
                 throw IllegalStateException("The engine bundle's signature is not valid. Update refused.")
             }

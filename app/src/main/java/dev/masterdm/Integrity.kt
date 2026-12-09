@@ -110,7 +110,7 @@ object Integrity {
 }
 
 /**
- * Keeps small secrets (the optional GitHub token) encrypted with a key that lives in the Android Keystore,
+ * Keeps small secrets (the saved download list) encrypted with a key that lives in the Android Keystore,
  * so they are not readable from a copy of the app's files.
  */
 object SecureStore {
