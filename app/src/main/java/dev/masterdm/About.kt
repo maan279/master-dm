@@ -27,10 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -85,7 +88,7 @@ fun AboutScreen() {
         val on = cs.onPrimary
         Box(Modifier.fillMaxWidth().background(brush, RoundedCornerShape(32.dp)).padding(vertical = 28.dp, horizontal = 20.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Logo(on, Modifier.size(76.dp))
+                Logo(Modifier.size(84.dp))
                 Spacer(Modifier.height(12.dp))
                 Text("Master DM", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = on)
                 Text(
@@ -226,21 +229,37 @@ fun AboutScreen() {
     }
 }
 
-/** The app mark: a ring with a downward arrow landing on a tray. */
+/** The app icon, "Six Streams": six connections (one colour per engine) pour into one download. */
 @Composable
-private fun Logo(color: Color, modifier: Modifier) {
+private fun Logo(modifier: Modifier) {
+    val streams = listOf(28f, 38f, 48f, 60f, 70f, 80f)
+    val colors = listOf(0xFF22D3EE, 0xFF38BDF8, 0xFF818CF8, 0xFFC084FC, 0xFFF472B6, 0xFFFB7185).map { Color(it) }
     Canvas(modifier) {
-        val w = size.minDimension
-        val stroke = w * 0.075f
-        drawCircle(color.copy(alpha = 0.22f), radius = w / 2)
-        drawCircle(color, radius = w / 2 - stroke / 2, style = Stroke(stroke))
-        val cx = w / 2
-        val top = w * 0.26f
-        val tip = w * 0.62f
-        drawLine(color, Offset(cx, top), Offset(cx, tip), stroke, StrokeCap.Round)
-        drawLine(color, Offset(cx - w * 0.15f, tip - w * 0.15f), Offset(cx, tip), stroke, StrokeCap.Round)
-        drawLine(color, Offset(cx + w * 0.15f, tip - w * 0.15f), Offset(cx, tip), stroke, StrokeCap.Round)
-        drawLine(color, Offset(cx - w * 0.2f, w * 0.74f), Offset(cx + w * 0.2f, w * 0.74f), stroke, StrokeCap.Round)
+        val u = size.minDimension / 72f          // the launcher shows 72 of the icon's 108 units
+        fun x(v: Float) = (54f + (v - 54f) * 0.8f - 18f) * u
+        fun y(v: Float) = (54f + (v - 54f) * 0.8f - 18f) * u
+        drawRoundRect(
+            Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF312E81), Color(0xFF7C3AED)), Offset.Zero, Offset(size.width, size.height)),
+            cornerRadius = CornerRadius(20f * u)
+        )
+        streams.forEachIndexed { i, sx ->
+            val ex = 54f + (sx - 54f) * 0.22f
+            val path = Path().apply {
+                moveTo(x(sx), y(22f))
+                cubicTo(x(sx), y(42f), x(ex), y(40f), x(ex), y(56f))
+            }
+            drawPath(
+                path,
+                Brush.verticalGradient(listOf(colors[i].copy(alpha = 0f), colors[i]), y(22f), y(56f)),
+                style = Stroke(width = 4.2f * 0.8f * u, cap = StrokeCap.Round)
+            )
+        }
+        val chevron = Path().apply { moveTo(x(41f), y(56f)); lineTo(x(54f), y(70f)); lineTo(x(67f), y(56f)) }
+        drawPath(chevron, Color.White, style = Stroke(width = 7f * 0.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(
+            Brush.horizontalGradient(listOf(Color(0xFF22D3EE), Color(0xFFF472B6)), x(40f), x(68f)),
+            Offset(x(40f), y(78f)), Offset(x(68f), y(78f)), strokeWidth = 5.5f * 0.8f * u, cap = StrokeCap.Round
+        )
     }
 }
 
