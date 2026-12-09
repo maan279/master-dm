@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://maan279.github.io/master-dm/sitemap.xml

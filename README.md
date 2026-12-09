@@ -20,7 +20,7 @@ Six powerful download engines in one calm, modern app.
 ![No ads](https://img.shields.io/badge/ads-none-success?style=flat-square)
 ![No trackers](https://img.shields.io/badge/trackers-none-success?style=flat-square)
 
-### [⬇️ Download the latest APK](https://github.com/maan279/master-dm/releases/latest)
+### [⬇️ Download the latest APK](https://github.com/maan279/master-dm/releases/latest) &nbsp;·&nbsp; [🌐 Website](https://maan279.github.io/master-dm/)
 
 <br>
 

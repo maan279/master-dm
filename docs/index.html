@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master DM: fast, free download manager for Android with aria2, curl, Wget2 and more</title>
+<meta name="description" content="Master DM is a free, open-source download manager for Android. Six engines (Hydra, aria2c, Wget2, Axel, lftp, curl), many parallel connections, Wi-Fi + mobile data together, torrents and magnet links. No ads, no trackers.">
+<meta name="keywords" content="android download manager, open source download manager, aria2 android, download accelerator, torrent downloader android, ADM alternative, 1DM alternative, IDM for android, wget android, curl android">
+<link rel="canonical" href="https://maan279.github.io/master-dm/">
+<meta name="theme-color" content="#16133F">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Master DM">
+<meta property="og:title" content="Master DM: six download engines in one Android app">
+<meta property="og:description" content="Free and open-source download manager for Android. Hydra, aria2c, Wget2, Axel, lftp and curl, many connections at once, Wi-Fi + mobile data together. No ads, no trackers.">
+<meta property="og:url" content="https://maan279.github.io/master-dm/">
+<meta property="og:image" content="https://maan279.github.io/master-dm/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://maan279.github.io/master-dm/social-preview.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Master DM",
+  "alternateName": "Master Download Manager",
+  "description": "Free, open-source download manager for Android with six download engines (Hydra, aria2c, Wget2, Axel, lftp, curl), many parallel connections, Wi-Fi and mobile data together, torrents and magnet links. No ads, no trackers.",
+  "applicationCategory": "UtilitiesApplication",
+  "applicationSubCategory": "Download manager",
+  "operatingSystem": "Android 9 or newer (arm64)",
+  "softwareVersion": "2.0.5",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "downloadUrl": "https://github.com/maan279/master-dm/releases/latest",
+  "codeRepository": "https://github.com/maan279/master-dm",
+  "image": "https://maan279.github.io/master-dm/social-preview.png",
+  "screenshot": [
+    "https://maan279.github.io/master-dm/screenshots/1-home.png",
+    "https://maan279.github.io/master-dm/screenshots/2-engine-settings.png",
+    "https://maan279.github.io/master-dm/screenshots/3-settings.png",
+    "https://maan279.github.io/master-dm/screenshots/4-about.png"
+  ],
+  "author": { "@type": "Person", "name": "MaaNn", "url": "https://github.com/maan279" }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Is Master DM free?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Master DM is free and open source under the GPL-3.0 licence, with no ads, no trackers and no accounts." } },
+    { "@type": "Question", "name": "Which download engines does Master DM include?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Six: Hydra, aria2c, Wget2, Axel, lftp and curl. You pick one per download." } },
+    { "@type": "Question", "name": "Can Master DM download torrents and magnet links?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes, through the aria2c engine. It stops sharing as soon as your download is complete." } },
+    { "@type": "Question", "name": "Do I need root or Termux?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. The engines are bundled inside the app." } },
+    { "@type": "Question", "name": "Why is Master DM not on the Play Store?",
+      "acceptedAnswer": { "@type": "Answer", "text": "It runs real download programs inside the app, which Android only allows for apps that target Android 9. The Play Store requires newer targets, so Master DM is distributed on GitHub." } }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root {
+    --night: #16133F;
+    --night-2: #241F63;
+    --paper: #F5F3FF;
+    --ink: #1D1A36;
+    --muted: #57527A;
+    --violet: #7C3AED;
+    --violet-dark: #5B21B6;
+    --s1: #22D3EE; --s2: #38BDF8; --s3: #818CF8; --s4: #C084FC; --s5: #F472B6; --s6: #FB7185;
+    --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+    --body: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.6 var(--body); }
+  img { max-width: 100%; display: block; }
+  a { color: var(--violet-dark); text-underline-offset: 0.18em; }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 3px solid var(--s1); outline-offset: 3px; border-radius: 6px;
+  }
+  .wrap { width: min(1100px, 100% - 2.5rem); margin-inline: auto; }
+
+  /* ---- hero ---------------------------------------------------------- */
+  .hero { background: radial-gradient(120% 90% at 15% 0%, var(--night-2), var(--night) 60%); color: #fff; overflow: hidden; }
+  .hero-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 3rem; align-items: center; padding: 3.5rem 0 4rem; }
+  .brand { display: flex; align-items: center; gap: 0.75rem; text-decoration: none; color: #fff; font: 700 1.25rem/1 var(--display); }
+  .brand img { width: 40px; height: 40px; }
+  h1 {
+    font: 800 clamp(2.6rem, 6vw, 4.6rem)/0.98 var(--display);
+    font-variation-settings: "opsz" 96;
+    letter-spacing: -0.025em; margin: 2.25rem 0 1.25rem; max-width: 12ch;
+  }
+  .lede { font-size: 1.2rem; color: #D9D6F5; max-width: 34rem; margin: 0; }
+  .lede strong { color: #fff; font-weight: 700; }
+
+  .streams { width: 260px; height: 120px; margin: 1.75rem 0 -0.35rem; overflow: visible; }
+  .streams path { fill: none; stroke-width: 5; stroke-linecap: round; }
+  @media (prefers-reduced-motion: no-preference) {
+    .streams path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pour 1.1s cubic-bezier(.3,.7,.2,1) forwards; }
+    .streams path:nth-child(2) { animation-delay: .08s; } .streams path:nth-child(3) { animation-delay: .16s; }
+    .streams path:nth-child(4) { animation-delay: .24s; } .streams path:nth-child(5) { animation-delay: .32s; }
+    .streams path:nth-child(6) { animation-delay: .40s; }
+    .cta-main { animation: land .45s ease-out 1.15s both; }
+  }
+  @keyframes pour { to { stroke-dashoffset: 0; } }
+  @keyframes land { from { transform: translateY(-6px); box-shadow: 0 0 0 0 rgba(124,58,237,.0); } to { transform: none; } }
+
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.25rem; }
+  .cta-main {
+    width: 260px; display: inline-flex; justify-content: center; align-items: center; gap: .6rem;
+    padding: 1rem 1.25rem; border-radius: 999px; text-decoration: none;
+    background: #fff; color: var(--night); font: 700 1.1rem/1 var(--display);
+    box-shadow: 0 10px 30px -8px rgba(34, 211, 238, .55), 0 6px 24px -10px rgba(244, 114, 182, .6);
+  }
+  .cta-main:hover { background: #EDEBFF; }
+  .cta-side { color: #fff; font-weight: 700; }
+  .fine { color: #ABA6D6; font-size: .9rem; margin: 1rem 0 0; }
+
+  .phone {
+    justify-self: center; width: min(300px, 80vw); border-radius: 36px; padding: 10px;
+    background: linear-gradient(160deg, #3B347E, #1A1648); box-shadow: 0 40px 80px -30px rgba(0,0,0,.6);
+    transform: rotate(2.5deg);
+  }
+  .phone img { border-radius: 28px; }
+
+  /* ---- sections -------------------------------------------------------- */
+  section { padding: 4.5rem 0; }
+  h2 { font: 750 clamp(1.8rem, 3.6vw, 2.6rem)/1.1 var(--display); letter-spacing: -0.015em; margin: 0 0 .75rem; }
+  .intro { color: var(--muted); max-width: 40rem; margin: 0 0 2.5rem; }
+
+  .shots { display: flex; gap: 1.25rem; overflow-x: auto; padding: .5rem .25rem 1.25rem; scroll-snap-type: x mandatory; }
+  .shots figure { margin: 0; flex: 0 0 220px; scroll-snap-align: start; }
+  .shots img { border-radius: 22px; border: 1px solid #DDD8F7; background: #fff; }
+  .shots figcaption { margin-top: .6rem; font-weight: 700; }
+
+  .engines { list-style: none; margin: 0; padding: 0; border-top: 1px solid #DDD8F7; }
+  .engines li {
+    display: grid; grid-template-columns: 6px 11rem 1fr auto; gap: 1.5rem; align-items: center;
+    padding: 1.15rem 0; border-bottom: 1px solid #DDD8F7;
+  }
+  .engines .bar { align-self: stretch; border-radius: 6px; }
+  .engines b { font: 700 1.5rem/1 var(--display); }
+  .engines .lic { color: var(--muted); font-size: .9rem; }
+
+  .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 3rem; margin: 0; }
+  .features div { max-width: 30rem; }
+  .features dt { font: 700 1.2rem/1.3 var(--display); margin-bottom: .25rem; }
+  .features dd { margin: 0; color: var(--muted); }
+
+  .band { background: #EAE6FF; }
+  .steps { margin: 0; padding-left: 1.4rem; max-width: 40rem; }
+  .steps li { padding-left: .5rem; margin-bottom: 1rem; }
+  .steps li::marker { font: 700 1.1rem var(--display); color: var(--violet); }
+  .note { max-width: 40rem; color: var(--muted); }
+
+  .faq { max-width: 46rem; }
+  .faq details { border-bottom: 1px solid #DDD8F7; padding: 1rem 0; }
+  .faq summary { cursor: pointer; font: 700 1.15rem/1.35 var(--display); list-style-position: outside; }
+  .faq details p { margin: .6rem 0 0; color: var(--muted); }
+
+  .promise { background: var(--night); color: #fff; text-align: center; }
+  .promise h2 { max-width: 22ch; margin-inline: auto; }
+  .promise p { color: #D9D6F5; max-width: 38rem; margin: 0 auto 2rem; }
+  .promise .cta-main { animation: none; }
+
+  footer { padding: 2.5rem 0 3rem; color: var(--muted); font-size: .95rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: .75rem 2rem; justify-content: space-between; }
+
+  @media (max-width: 860px) {
+    .hero-grid { grid-template-columns: 1fr; padding-top: 2.25rem; }
+    .phone { transform: none; margin-top: 1rem; }
+    .features { grid-template-columns: 1fr; }
+    .engines li { grid-template-columns: 6px 1fr; gap: .35rem 1rem; }
+    .engines li > :nth-child(n+3) { grid-column: 2; }
+    .engines .bar { grid-row: span 3; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <a class="brand" href="https://github.com/maan279/master-dm"><img src="logo.svg" alt="" width="40" height="40">Master DM</a>
+      <h1>Six download engines. One calm Android app.</h1>
+      <p class="lede">Paste a link, pick <strong>Hydra, aria2c, Wget2, Axel, lftp or curl</strong>, and let it pull your file over many connections at once. Free, open source, no ads, no trackers.</p>
+
+      <svg class="streams" viewBox="0 0 260 120" aria-hidden="true">
+        <path pathLength="1" stroke="var(--s1)" d="M20 0 C20 60, 118 58, 118 120"/>
+        <path pathLength="1" stroke="var(--s2)" d="M60 0 C60 60, 123 58, 123 120"/>
+        <path pathLength="1" stroke="var(--s3)" d="M100 0 C100 60, 128 58, 128 120"/>
+        <path pathLength="1" stroke="var(--s4)" d="M160 0 C160 60, 132 58, 132 120"/>
+        <path pathLength="1" stroke="var(--s5)" d="M200 0 C200 60, 137 58, 137 120"/>
+        <path pathLength="1" stroke="var(--s6)" d="M240 0 C240 60, 142 58, 142 120"/>
+      </svg>
+      <div class="actions">
+        <a class="cta-main" href="https://github.com/maan279/master-dm/releases/latest">Download the APK</a>
+        <a class="cta-side" href="https://github.com/maan279/master-dm">Source code on GitHub</a>
+      </div>
+      <p class="fine">Version 2.0.5 for Android 9 and newer, 64-bit phones. About 49 MB.</p>
+    </div>
+    <div class="phone"><img src="screenshots/4-about.png" width="540" height="1140" alt="Master DM About screen showing the app icon, 6 engines, 0 ads and 0 trackers"></div>
+  </div>
+</header>
+
+<main>
+  <section aria-labelledby="look">
+    <div class="wrap">
+      <h2 id="look">A look inside</h2>
+      <p class="intro">Material 3 design that follows your wallpaper colours on Android 12 and newer, in light and dark.</p>
+      <div class="shots">
+        <figure><img src="screenshots/1-home.png" width="540" height="1140" loading="lazy" alt="Home screen with link box, folder and engine choice"><figcaption>Paste a link and pick an engine</figcaption></figure>
+        <figure><img src="screenshots/2-engine-settings.png" width="540" height="1140" loading="lazy" alt="aria2c settings with 16 connections and 16 pieces"><figcaption>Each engine's real settings</figcaption></figure>
+        <figure><img src="screenshots/3-settings.png" width="540" height="1140" loading="lazy" alt="Settings listing all six engines with versions"><figcaption>Six engines, kept up to date</figcaption></figure>
+        <figure><img src="screenshots/4-about.png" width="540" height="1140" loading="lazy" alt="About page"><figcaption>No ads, no trackers</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="engines">
+    <div class="wrap">
+      <h2 id="engines">Pick the right engine for the file</h2>
+      <p class="intro">Download engines behave differently from site to site. Master DM bundles six proven ones and shows only the settings each one really has.</p>
+      <ul class="engines">
+        <li><span class="bar" style="background:var(--s1)"></span><b>Hydra</b><span>Fast all-rounder written in Rust. Adaptive mode tunes the number of connections for you.</span><span class="lic">GPL-3.0</span></li>
+        <li><span class="bar" style="background:var(--s2)"></span><b>aria2c</b><span>The classic: many pieces at once over HTTP and FTP, plus torrents and magnet links.</span><span class="lic">GPL-2.0+</span></li>
+        <li><span class="bar" style="background:var(--s3)"></span><b>Wget2</b><span>Threaded successor of GNU Wget, with HTTP/2.</span><span class="lic">GPL-3.0+</span></li>
+        <li><span class="bar" style="background:var(--s4)"></span><b>Axel</b><span>Small and light. Simple multi-connection downloads.</span><span class="lic">GPL-2.0+</span></li>
+        <li><span class="bar" style="background:var(--s5)"></span><b>lftp</b><span>Sophisticated FTP and HTTP transfers with parallel pget.</span><span class="lic">GPL-3.0+</span></li>
+        <li><span class="bar" style="background:var(--s6)"></span><b>curl</b><span>One steady connection and maximum compatibility, for sites that refuse the others.</span><span class="lic">curl licence</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="does">
+    <div class="wrap">
+      <h2 id="does">What it does</h2>
+      <p class="intro">Everything a serious downloader needs, without a terminal, root or Termux.</p>
+      <dl class="features">
+        <div><dt>Many connections per file</dt><dd>Up to 16 to 64 parallel connections depending on the engine, and a Max speed button that sets the fastest values.</dd></div>
+        <div><dt>Wi-Fi and mobile data together</dt><dd>Spread one download over both networks, with an optional cap on mobile data.</dd></div>
+        <div><dt>Pause, resume and retry</dt><dd>Pause stops the engine. Resume and Retry continue the partial file where it stopped.</dd></div>
+        <div><dt>Torrents and magnet links</dt><dd>Through aria2c. Sharing stops as soon as your download is complete.</dd></div>
+        <div><dt>Queue and rules</dt><dd>Choose how many downloads run at once, and optionally only on Wi-Fi or only while charging.</dd></div>
+        <div><dt>Open links from anywhere</dt><dd>Share a link from your browser, or tap a link to an .apk, .zip, .iso, .mkv or magnet and choose Master DM.</dd></div>
+        <div><dt>Checksums and APK check</dt><dd>Verify an MD5, SHA-1 or SHA-256 after download. A downloaded APK shows who signed it.</dd></div>
+        <div><dt>Clear messages</dt><dd>If a download fails, you see in one sentence what went wrong, with a one-tap report.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="install">
+    <div class="wrap">
+      <h2 id="install">Install in a minute</h2>
+      <ol class="steps">
+        <li>Open the <a href="https://github.com/maan279/master-dm/releases/latest">latest release</a> and download <b>MasterDM.apk</b>.</li>
+        <li>Open it from your Files app and tap <b>Install</b>. If Android asks, allow installing unknown apps for the Files app.</li>
+        <li>If Android says the app was built for an older version of Android, tap <b>Install anyway</b>. That is expected; see the questions below.</li>
+        <li>Open the <b>About</b> tab. It should say <b>Official build</b>.</li>
+      </ol>
+      <p class="note">To update later, install the new APK over the old one. Your downloads list and settings stay.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="faq">
+    <div class="wrap faq">
+      <h2 id="faq">Questions</h2>
+      <details><summary>Is it really free?</summary><p>Yes. Master DM is open source under the GPL-3.0 licence. There are no ads, no trackers, no accounts and no paid version.</p></details>
+      <details><summary>Will it make my downloads faster?</summary><p>When a server limits the speed of each connection, many connections at once help a lot. When your line or the route to a far-away server is the slow part, every app tops out at about the same speed. Wi-Fi and mobile data together can add a second line.</p></details>
+      <details><summary>Why does Android say it is built for an older version?</summary><p>Master DM runs real download programs inside the app, and Android only allows that for apps that target Android 9. Everything else works on current Android. This is also why it is on GitHub rather than the Play Store.</p></details>
+      <details><summary>Do I need root or Termux?</summary><p>No. The engines and everything they need are inside the app.</p></details>
+      <details><summary>A download stops when I leave the app</summary><p>Some phones freeze apps in the background. Set Master DM's battery setting to No restrictions and allow Auto-start if your phone has it.</p></details>
+      <details><summary>How do I know my copy is genuine?</summary><p>The About tab shows Official build and the signing fingerprint. Compare it with the fingerprint on the release page.</p></details>
+      <details><summary>Something went wrong. How do I report it?</summary><p>On the failed download, open the menu and tap Report on GitHub. The report is filled in for you, with links and logins hidden. You can also <a href="https://github.com/maan279/master-dm/issues/new">open an issue</a>.</p></details>
+    </div>
+  </section>
+
+  <section class="promise" aria-labelledby="promise">
+    <div class="wrap">
+      <h2 id="promise">Your files, your phone, nobody watching.</h2>
+      <p>Master DM talks only to the sites you download from and, for engine updates, to GitHub. Engine updates are signed, checked and can be rolled back.</p>
+      <a class="cta-main" href="https://github.com/maan279/master-dm/releases/latest">Download the APK</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Made with care by <a href="https://github.com/maan279">MaaNn</a>. Released under the <a href="https://github.com/maan279/master-dm/blob/main/LICENSE">GPL-3.0</a>.</span>
+    <span>Engines by their authors: <a href="https://github.com/ja7ad/hydra">Hydra</a>, <a href="https://github.com/aria2/aria2">aria2</a>, <a href="https://gitlab.com/gnuwget/wget2">Wget2</a>, <a href="https://github.com/axel-download-accelerator/axel">Axel</a>, <a href="https://github.com/lavv17/lftp">lftp</a>, <a href="https://github.com/curl/curl">curl</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>
