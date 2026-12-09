@@ -38,14 +38,24 @@ class DownloadService : Service() {
         if (!watching) {
             watching = true
             scope.launch {
+                var lastAt = 0L
+                var lastCount = -1
                 DownloadManager.jobs.collect { list ->
                     val running = list.filter { it.status == JobStatus.RUNNING }
                     if (running.isEmpty()) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     } else {
-                        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(NOTIF_ID, notification(running.size, running.sumOf { it.speed }))
+                        // The job list changes several times a second; Android throttles apps that
+                        // post notifications that often, so refresh at most once a second
+                        // (or at once when the number of downloads changes).
+                        val now = System.currentTimeMillis()
+                        if (running.size != lastCount || now - lastAt >= 1000) {
+                            lastAt = now
+                            lastCount = running.size
+                            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                            nm.notify(NOTIF_ID, notification(running.size, running.sumOf { it.speed }))
+                        }
                     }
                 }
             }
@@ -78,6 +88,7 @@ class DownloadService : Service() {
             .setContentTitle("Master DM")
             .setContentText(text)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .build()
     }

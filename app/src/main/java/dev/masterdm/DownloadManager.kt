@@ -67,6 +67,15 @@ object DownloadManager {
                 else it
             }
         }
+        pruneRawLogs()
+    }
+
+    /** Full engine logs are only kept for downloads still in the list. */
+    private fun pruneRawLogs() {
+        val keep = _jobs.value.map { "job-${it.id}.log" }.toSet()
+        File(app.cacheDir, "engine-logs").listFiles()?.forEach { f ->
+            if (f.name !in keep) runCatching { f.delete() }
+        }
     }
 
     /** Starts waiting downloads, oldest first, while there are free slots and the Wi-Fi / charger rules allow. */
@@ -148,6 +157,7 @@ object DownloadManager {
         procs[id]?.destroyForcibly()
         _jobs.update { l -> l.filter { it.id != id } }
         save()
+        runCatching { rawLogFile(id).delete() }
         if (deleteFile && job != null) {
             val f = File(job.outPath)
             listOf(f, File(f.path + ".aria2"), File(f.path + ".st")).forEach { runCatching { it.delete() } }
@@ -155,6 +165,7 @@ object DownloadManager {
     }
 
     fun clearFinished() {
+        _jobs.value.filter { it.status == JobStatus.DONE }.forEach { runCatching { rawLogFile(it.id).delete() } }
         _jobs.update { l -> l.filter { it.status != JobStatus.DONE } }
         save()
     }
@@ -312,19 +323,37 @@ object DownloadManager {
         }.isSuccess
         val reason = tail.lastOrNull { Engines.looksLikeError(it) && !it.startsWith("Exception caught") }
             ?: tail.lastOrNull()
-        val headline = when {
-            reason == null -> "${o.engine.label} exited with code $code without printing anything."
-            "OSSL_PROVIDER_load" in reason ->
-                "${o.engine.label} could not load its OpenSSL module (exit $code). This build is missing lib/ossl-modules; update the app."
-            else -> "${o.engine.label} failed (exit $code): ${reason.take(300)}"
-        }
+        val headline = plainError(o.engine.label, code, reason, tail, writable)
         val facts = "exit code $code, uid ${android.os.Process.myUid()}, working dir ${workDir.path}, " +
             "download folder ${dir.path} ${if (writable) "is writable" else "is NOT writable"}"
         appendLog(id, "--- engine failed: $facts")
         appendLog(id, "--- last ${tail.size} lines of output (full output: ${rawLogFile(id).path}):")
         tail.forEach { appendLog(id, "  $it") }
         android.util.Log.w(TAG, "job $id: $headline | $facts | ${tail.joinToString(" / ")}")
-        fail(id, "$headline\n$facts")
+        fail(id, headline)
+    }
+
+    /** One plain sentence for the card; the technical detail stays in the log and the report. */
+    private fun plainError(engine: String, code: Int, reason: String?, tail: List<String>, writable: Boolean): String {
+        val all = tail.joinToString("\n")
+        fun has(vararg k: String) = k.any { all.contains(it, ignoreCase = true) }
+        return when {
+            !writable -> "Can't save into the chosen folder. Pick another download folder."
+            has("No space left") -> "Not enough free storage on the phone for this file."
+            has("OSSL_PROVIDER_load") -> "$engine could not load a part it needs. Please update the app."
+            has("status=401", " 401 ", "Unauthorized") -> "The server asked for a login (401). Add the login under More options."
+            has("status=403", " 403 ", "Forbidden") -> "The server refused this download (403). The link may have expired or blocks download apps. Try another engine or get a fresh link."
+            has("status=404", " 404 ", "Not Found") -> "The file was not found on the server (404). The link may be wrong or expired."
+            has("status=416", " 416 ") -> "The server could not resume this file. Remove it and start again."
+            has("status=5", " 500 ", " 502 ", " 503 ", " 504 ") -> "The server had a problem. Try again later."
+            has("resolve", "lookup address", "Name or service not known", "No address associated") ->
+                "Couldn't reach the server. Check the link and your internet connection."
+            has("certificate", "SSL", "TLS") -> "The site's security certificate could not be checked. You can allow it under More options if you trust the site."
+            has("Timeout", "timed out", "no progress", "stalled", "Connection reset", "Connection refused") ->
+                "The server stopped answering. Check your connection or try again later. Some servers limit fast downloads; try fewer connections."
+            reason == null -> "$engine stopped without saying why (code $code)."
+            else -> "$engine failed: " + reason.removePrefix("Exception:").trim().take(160)
+        }
     }
 
     private fun handleLine(id: Long, raw: String) {

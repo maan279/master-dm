@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -343,6 +346,7 @@ private fun JobCard(j: DlJob, now: Long) {
     val ctx = LocalContext.current
     var showLog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val running = j.status == JobStatus.RUNNING
     val frac = if (j.percent >= 0) (j.percent / 100f).coerceIn(0f, 1f) else -1f
 
@@ -395,34 +399,75 @@ private fun JobCard(j: DlJob, now: Long) {
         }
 
         if (j.message.isNotBlank()) {
-            Text(
-                j.message, fontSize = 12.sp, maxLines = 3,
-                color = if (j.status == JobStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (j.status == JobStatus.FAILED) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("⚠", color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 16.sp)
+                    Text(j.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 4)
+                }
+            } else {
+                Text(j.message, fontSize = 12.sp, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // One main action on the left; everything else is in "Details" and the ⋮ menu, so the row never overflows.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             when (j.status) {
-                JobStatus.RUNNING -> FilledTonalButton(onClick = { DownloadManager.pause(j.id) }) { Text("⏸  Pause") }
+                JobStatus.RUNNING -> FilledTonalButton(onClick = { DownloadManager.pause(j.id) }) { Text("⏸  Pause", maxLines = 1) }
                 JobStatus.DONE -> {}
-                JobStatus.FAILED -> Button(onClick = { DownloadManager.start(j.id) }) { Text("↻  Retry") }
-                JobStatus.QUEUED -> Button(onClick = { DownloadManager.start(j.id) }) { Text("▶  Start now") }
-                else -> Button(onClick = { DownloadManager.start(j.id) }) { Text("▶  Resume") }
+                JobStatus.FAILED -> Button(onClick = { DownloadManager.start(j.id) }) { Text("↻  Retry", maxLines = 1) }
+                JobStatus.QUEUED -> Button(onClick = { DownloadManager.start(j.id) }) { Text("▶  Start now", maxLines = 1) }
+                else -> Button(onClick = { DownloadManager.start(j.id) }) { Text("▶  Resume", maxLines = 1) }
             }
-            TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide log" else "Log") }
-            TextButton(onClick = {
-                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("path", j.outPath))
-                Toast.makeText(ctx, "Path copied", Toast.LENGTH_SHORT).show()
-            }) { Text("Copy path") }
-            TextButton(onClick = { confirmDelete = true }) { Text("Remove") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide details" else "Details", maxLines = 1) }
+            Box {
+                TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Copy path") }, onClick = {
+                        menu = false
+                        copy(ctx, "path", j.outPath, "Path copied")
+                    })
+                    if (j.status == JobStatus.FAILED) {
+                        DropdownMenuItem(text = { Text("Copy error report") }, onClick = {
+                            menu = false
+                            copy(ctx, "Master DM report", Report.text(j), "Report copied. Links and logins are hidden.")
+                        })
+                        DropdownMenuItem(text = { Text("Report on GitHub") }, onClick = {
+                            menu = false
+                            if (!Report.openIssue(ctx, j)) copy(ctx, "Master DM report", Report.text(j), "No GitHub page set. Report copied instead.")
+                        })
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; confirmDelete = true }
+                    )
+                }
+            }
         }
         if (showLog) {
-            SelectionContainer {
-                Text(
-                    (listOf("Command: " + j.command) + j.log.takeLast(60)).joinToString("\n"),
-                    fontFamily = FontFamily.Monospace, fontSize = 10.sp
-                )
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Technical details", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                SelectionContainer {
+                    Text(
+                        (listOf("$ " + j.command) + j.log.takeLast(60)).joinToString("\n"),
+                        fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp
+                    )
+                }
+                if (j.status == JobStatus.FAILED) {
+                    OutlinedButton(onClick = { copy(ctx, "Master DM report", Report.text(j), "Report copied. Links and logins are hidden.") }) {
+                        Text("Copy error report")
+                    }
+                }
             }
         }
     }
@@ -444,6 +489,12 @@ private fun JobCard(j: DlJob, now: Long) {
             }
         )
     }
+}
+
+private fun copy(ctx: Context, label: String, text: String, toast: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show()
 }
 
 @Composable
