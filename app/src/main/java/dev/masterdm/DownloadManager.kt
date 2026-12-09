@@ -1,0 +1,326 @@
+package dev.masterdm
+
+import android.content.Context
+import android.content.Intent
+import android.net.NetworkCapabilities
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Owns every download. Each download is one engine process; this class starts it,
+ * reads its output for progress, and turns the exit code into a final state.
+ * The UI and the foreground service both just watch [jobs].
+ */
+object DownloadManager {
+    private lateinit var app: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _jobs = MutableStateFlow<List<DlJob>>(emptyList())
+    val jobs: StateFlow<List<DlJob>> = _jobs.asStateFlow()
+
+    private val procs = ConcurrentHashMap<Long, Process>()
+    private val stopReason = ConcurrentHashMap<Long, JobStatus>()
+    private val lastUi = ConcurrentHashMap<Long, Long>()
+    private val lastParsed = ConcurrentHashMap<Long, Long>()
+    @Volatile private var inited = false
+
+    /** Total speed of all running downloads, one sample per second (newest last), for the speed graph. */
+    private val _speedHistory = MutableStateFlow<List<Long>>(List(60) { 0L })
+    val speedHistory: StateFlow<List<Long>> = _speedHistory.asStateFlow()
+
+    fun init(ctx: Context) {
+        if (inited) return
+        inited = true
+        app = ctx.applicationContext
+        scope.launch {
+            while (true) {
+                delay(1500)
+                runCatching { schedule() }
+            }
+        }
+        scope.launch {
+            while (true) {
+                delay(1000)
+                val sum = _jobs.value.filter { it.status == JobStatus.RUNNING }.sumOf { it.speed }
+                _speedHistory.update { (it + sum).takeLast(60) }
+            }
+        }
+        val f = File(app.filesDir, "jobs.json")
+        if (f.exists()) {
+            val raw = f.readText()
+            val text = if (raw.trimStart().startsWith("[")) raw else SecureStore.decrypt(raw.trim())
+            _jobs.value = jobsFromJson(text).map {
+                if (it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED)
+                    it.copy(status = JobStatus.PAUSED, speed = 0, message = "Interrupted - press Resume")
+                else it
+            }
+        }
+    }
+
+    /** Starts waiting downloads, oldest first, while there are free slots and the Wi-Fi / charger rules allow. */
+    private fun schedule() {
+        val max = AppSettings.maxParallel(app)
+        var free = max - _jobs.value.count { it.status == JobStatus.RUNNING }
+        for (j in _jobs.value.filter { it.status == JobStatus.QUEUED }.sortedBy { it.id }) {
+            if (free <= 0) {
+                if (j.message != "Waiting for a free slot") update(j.id, persist = false) { it.copy(message = "Waiting for a free slot") }
+                continue
+            }
+            val why = Rules.blockReason(app, j.opts)
+            if (why != null) {
+                if (j.message != why) update(j.id, persist = false) { it.copy(message = why) }
+                continue
+            }
+            start(j.id)
+            free--
+        }
+    }
+
+    private fun save() {
+        runCatching {
+            // The list can hold logins and cookies, so it is stored encrypted (plain text only if the keystore fails).
+            val json = jobsToJson(_jobs.value)
+            val enc = runCatching { SecureStore.encrypt(json) }.getOrDefault("")
+            File(app.filesDir, "jobs.json").writeText(enc.ifEmpty { json })
+        }
+    }
+
+    private fun get(id: Long) = _jobs.value.firstOrNull { it.id == id }
+
+    private fun update(id: Long, persist: Boolean = true, f: (DlJob) -> DlJob) {
+        _jobs.update { l -> l.map { if (it.id == id) f(it) else it } }
+        if (persist) save()
+    }
+
+    fun enqueue(o: DlOptions, fileName: String, knownSize: Long): Long {
+        val id = System.currentTimeMillis()
+        val job = DlJob(id = id, opts = o, fileName = fileName, total = knownSize)
+        _jobs.update { listOf(job.copy(status = JobStatus.QUEUED, message = "Waiting to start")) + it }
+        save()
+        return id
+    }
+
+    fun start(id: Long) {
+        val job = get(id) ?: return
+        if (job.status == JobStatus.RUNNING) return
+        stopReason.remove(id)
+        update(id) {
+            it.copy(
+                status = JobStatus.RUNNING, speed = 0, message = "Starting...", startedAt = System.currentTimeMillis(),
+                log = (it.log + "--- started ---").takeLast(300)
+            )
+        }
+        runCatching {
+            ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java))
+        }
+        scope.launch { execute(id) }
+    }
+
+    fun pause(id: Long) {
+        val p = procs[id]
+        if (p == null) {
+            update(id) { it.copy(status = JobStatus.PAUSED, speed = 0, message = "Paused") }
+            return
+        }
+        stopReason[id] = JobStatus.PAUSED
+        p.destroy()
+        scope.launch {
+            delay(3000)
+            procs[id]?.destroyForcibly()
+        }
+    }
+
+    fun remove(id: Long, deleteFile: Boolean) {
+        val job = get(id)
+        stopReason[id] = JobStatus.PAUSED
+        procs[id]?.destroyForcibly()
+        _jobs.update { l -> l.filter { it.id != id } }
+        save()
+        if (deleteFile && job != null) {
+            val f = File(job.outPath)
+            listOf(f, File(f.path + ".aria2"), File(f.path + ".st")).forEach { runCatching { it.delete() } }
+        }
+    }
+
+    fun clearFinished() {
+        _jobs.update { l -> l.filter { it.status != JobStatus.DONE } }
+        save()
+    }
+
+    private fun appendLog(id: Long, line: String) {
+        update(id, persist = false) { it.copy(log = (it.log + redact(line)).takeLast(300), message = redact(line).take(200)) }
+    }
+
+    private fun execute(id: Long) {
+        val job = get(id) ?: return
+        val o = job.opts
+        val out = File(o.dir, job.fileName)
+        var balancer: Balancer? = null
+        val handles = mutableListOf<NetHandle>()
+        try {
+            Engines.install(app)
+            if (!Engines.available(app, o.engine)) {
+                fail(id, "${o.engine.label} is not inside this build of the app.")
+                return
+            }
+            File(o.dir).mkdirs()
+            // Wi-Fi + mobile data: start the local balancing proxy and point the engine at it.
+            var eff = o
+            val mode = NetMode.of(o.netMode)
+            if (mode != NetMode.SYSTEM) {
+                if (o.proxy.isNotBlank()) {
+                    appendLog(id, "A proxy is set, so the Wi-Fi/mobile choice is ignored.")
+                } else {
+                    val lanes = mutableListOf<Lane>()
+                    if (mode == NetMode.BOTH || mode == NetMode.WIFI) {
+                        Networks.wifi(app)?.let { handles += it; lanes += Lane("Wi\u2011Fi", it, false) }
+                    }
+                    if (mode == NetMode.BOTH || mode == NetMode.CELL) {
+                        Networks.cellular(app)?.let { handles += it; lanes += Lane("Mobile data", it, true) }
+                    }
+                    if (lanes.isEmpty()) {
+                        fail(id, "${mode.label}: that network is not available. Turn it on and try again.")
+                        return
+                    }
+                    if (mode == NetMode.BOTH && lanes.size < 2) {
+                        appendLog(id, "Only ${lanes[0].label} is available, using just that.")
+                    }
+                    val secret = ByteArray(18).also { java.security.SecureRandom().nextBytes(it) }
+                        .joinToString("") { "%02x".format(it) }
+                    val b = Balancer(lanes, o.cellCapMb.toLong() * 1024 * 1024, secret)
+                    val port = b.start()
+                    balancer = b
+                    eff = Engines.forBalancer(o, port, lanes.size, secret)
+                    appendLog(id, "Using ${lanes.joinToString(" + ") { it.label }} through a local proxy on port $port")
+                }
+            }
+            val cmd = Engines.buildCommand(app, eff, job.fileName)
+            val shown = redact(cmd.joinToString(" ") { quoteForDisplay(it) })
+            update(id, persist = false) { it.copy(command = shown, log = (it.log + "$ $shown").takeLast(300)) }
+
+            val pb = ProcessBuilder(cmd)
+                .directory(File(o.dir).takeIf { it.isDirectory } ?: app.filesDir)
+                .redirectErrorStream(true)
+            pb.environment().putAll(Engines.env(app, eff))
+            val p = pb.start()
+            procs[id] = p
+
+            // Fallback progress for engines whose output we cannot read: watch the file grow.
+            val ticker = scope.launch {
+                var lastLen = out.length()
+                var lastT = System.currentTimeMillis()
+                while (isActive) {
+                    delay(1000)
+                    val j = get(id) ?: break
+                    val now = System.currentTimeMillis()
+                    balancer?.let { b -> val st = b.stats(); update(id, persist = false) { it.copy(lanes = st) } }
+                    if ((o.engine == EngineId.WGET2 || o.engine == EngineId.LFTP || o.engine == EngineId.CURL) && now - (lastParsed[id] ?: 0L) > 3000) {
+                        val len = out.length()
+                        val sp = ((len - lastLen) * 1000 / (now - lastT).coerceAtLeast(1)).coerceAtLeast(0)
+                        val pct = if (j.total > 0) (len * 100f / j.total).coerceIn(0f, 100f) else -1f
+                        update(id, persist = false) {
+                            it.copy(downloaded = len, speed = sp, percent = pct, eta = etaText(it.total, len, sp))
+                        }
+                        lastLen = len
+                        lastT = now
+                    }
+                }
+            }
+
+            val reader = p.inputStream.bufferedReader()
+            val sb = StringBuilder()
+            while (true) {
+                val ch = reader.read()
+                if (ch < 0) break
+                if (ch == '\r'.code || ch == '\n'.code) {
+                    if (sb.isNotEmpty()) {
+                        handleLine(id, sb.toString())
+                        sb.setLength(0)
+                    }
+                } else if (sb.length < 4000) sb.append(ch.toChar())
+            }
+            if (sb.isNotEmpty()) handleLine(id, sb.toString())
+            val code = p.waitFor()
+            ticker.cancel()
+            procs.remove(id)
+
+            val reason = stopReason.remove(id)
+            when {
+                reason != null -> update(id) { it.copy(status = reason, speed = 0, eta = "", message = "Paused") }
+                code == 0 && (out.isFile || isTorrent(o.url)) -> finish(id, o, out)
+                else -> fail(id, "Engine exited with code $code. Open the log for details.")
+            }
+        } catch (e: Exception) {
+            procs.remove(id)
+            fail(id, "Could not start: ${e.message}")
+        } finally {
+            balancer?.stop()
+            handles.forEach { it.release() }
+            update(id, persist = false) { it.copy(lanes = emptyList()) }
+        }
+    }
+
+    private fun handleLine(id: Long, raw: String) {
+        val line = Engines.clean(raw)
+        if (line.isEmpty()) return
+        val p = Engines.parseLine(line)
+        if (p == null) {
+            appendLog(id, line)
+            return
+        }
+        val now = System.currentTimeMillis()
+        lastParsed[id] = now
+        if (now - (lastUi[id] ?: 0L) < 250) return
+        lastUi[id] = now
+        update(id, persist = false) { j ->
+            val total = p.total?.takeIf { it > 0 } ?: j.total
+            val done = p.downloaded ?: if (p.percent != null && total > 0) (total * p.percent / 100f).toLong() else j.downloaded
+            j.copy(
+                percent = p.percent ?: j.percent,
+                downloaded = done,
+                total = total,
+                speed = p.speed ?: j.speed,
+                eta = p.eta ?: etaText(total, done, p.speed ?: j.speed),
+                message = ""
+            )
+        }
+    }
+
+    private fun finish(id: Long, o: DlOptions, out: File) {
+        var msg = if (isTorrent(o.url)) "Saved in ${o.dir}" else "Saved to ${out.path}"
+        var ok = true
+        if (o.checksum.isNotBlank()) {
+            update(id, persist = false) { it.copy(message = "Verifying checksum...", speed = 0) }
+            val r = runCatching { verifyChecksum(out.path, o.checksum) }.getOrNull()
+            if (r != null) {
+                ok = r.first
+                msg = if (ok) "${r.second}. $msg" else r.second
+            }
+        }
+        if (ok && out.name.endsWith(".apk", ignoreCase = true)) {
+            Integrity.describeApk(app, out.path)?.let { msg = "$msg\n$it" }
+        }
+        update(id) {
+            it.copy(
+                status = if (ok) JobStatus.DONE else JobStatus.FAILED,
+                percent = if (ok) 100f else it.percent,
+                downloaded = out.length(), total = if (ok) out.length() else it.total,
+                speed = 0, eta = "", message = msg
+            )
+        }
+    }
+
+    private fun fail(id: Long, msg: String) {
+        update(id) { it.copy(status = JobStatus.FAILED, speed = 0, eta = "", message = msg, log = (it.log + msg).takeLast(300)) }
+    }
+}

@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+hydra-src/
+app/src/main/assets/engines/usr/bin/*
+app/src/main/assets/engines/usr/lib/
+app/src/main/assets/engines/usr/etc/
+!app/src/main/assets/engines/usr/bin/.keep
+app/src/main/assets/engines/usr/versions.json
+engines.zip
+engines-versions.json

@@ -1,0 +1,167 @@
+name: Build Master DM APK
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main, master]
+  # Every Monday: rebuild with the newest Hydra and the newest Termux engines,
+  # so the app's "update engines" button always has something fresh to fetch.
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout this app
+        uses: actions/checkout@v4
+
+      - name: Checkout Hydra source
+        uses: actions/checkout@v4
+        with:
+          repository: ja7ad/hydra
+          path: hydra-src
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Rust (Android target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            hydra-src/target
+          key: hydra-android-${{ hashFiles('hydra-src/Cargo.lock') }}
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Hydra for Android (arm64)
+        working-directory: hydra-src
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-$ANDROID_NDK_HOME}}"
+          echo "Using NDK at $ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a --platform 26 build --release -p hya-cli
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets/engines/usr/bin"
+          cp target/aarch64-linux-android/release/hydra "$GITHUB_WORKSPACE/app/src/main/assets/engines/usr/bin/hydra"
+          file "$GITHUB_WORKSPACE/app/src/main/assets/engines/usr/bin/hydra" || true
+
+      - name: Fetch aria2c, wget2, axel, lftp and curl (Termux Android builds)
+        run: python3 scripts/fetch_engines.py app/src/main/assets/engines/usr
+
+      - name: Write the engine versions and pack the update bundle
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, subprocess, zipfile, hashlib
+          usr = "app/src/main/assets/engines/usr"
+          vp = os.path.join(usr, "versions.json")
+          v = json.load(open(vp))
+          hydra = subprocess.run(["git", "-C", "hydra-src", "describe", "--tags", "--always"],
+                                 capture_output=True, text=True).stdout.strip() or "unknown"
+          v = {"hydra": hydra, **v}
+          v["bundle"] = datetime.datetime.utcnow().strftime("%Y%m%d-%H%M")
+          json.dump(v, open(vp, "w"), indent=1)
+          with zipfile.ZipFile("engines.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              for base, _, files in os.walk(usr):
+                  for f in files:
+                      full = os.path.join(base, f)
+                      z.write(full, os.path.join("usr", os.path.relpath(full, usr)))
+          h = hashlib.sha256(open("engines.zip", "rb").read()).hexdigest()
+          meta = dict(v, sha256=h, size=os.path.getsize("engines.zip"))
+          json.dump(meta, open("engines-versions.json", "w"), indent=1)
+          print(json.dumps(meta, indent=1))
+          PY
+
+      - name: Show what goes into the APK
+        run: |
+          du -sh app/src/main/assets/engines
+          ls -la app/src/main/assets/engines/usr/bin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Check the signing secrets exist
+        env:
+          B64: ${{ secrets.MDM_KEYSTORE_B64 }}
+          BK: ${{ secrets.MDM_BUNDLE_KEY }}
+        run: |
+          if [ -z "$B64" ] || [ -z "$BK" ]; then
+            echo "::error::Signing secrets are missing. In Termux run: bash scripts/make_keys.sh"
+            exit 1
+          fi
+
+      - name: Sign the engine bundle (the app only accepts bundles signed with your key)
+        env:
+          BK: ${{ secrets.MDM_BUNDLE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$BK" > "$RUNNER_TEMP/bundle_key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/bundle_key.pem" -out engines.sig engines.zip
+          rm -f "$RUNNER_TEMP/bundle_key.pem"
+          ls -la engines.sig
+
+      - name: Build the signed release APK
+        env:
+          B64: ${{ secrets.MDM_KEYSTORE_B64 }}
+          MDM_STORE_PASS: ${{ secrets.MDM_STORE_PASS }}
+        run: |
+          umask 077
+          echo "$B64" | base64 -d > "$RUNNER_TEMP/masterdm.keystore"
+          export MDM_KEYSTORE="$RUNNER_TEMP/masterdm.keystore"
+          gradle :app:assembleRelease --no-daemon --stacktrace -PrepoSlug=${{ github.repository }}
+          rm -f "$RUNNER_TEMP/masterdm.keystore"
+          cp app/build/outputs/apk/release/app-release.apk MasterDM.apk
+
+      - name: Check the APK is signed by your key and print the fingerprint
+        run: |
+          AS="$(ls -d $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)"
+          "$AS" verify --verbose --print-certs MasterDM.apk | tee cert.txt
+          FP="$(grep -m1 'certificate SHA-256 digest' cert.txt | sed 's/.*: //')"
+          WANT="$(tr -d '[:space:]' < app/src/main/assets/official/cert_fp.txt)"
+          echo "APK key : $FP"
+          echo "Expected: $WANT"
+          if [ "$FP" != "$WANT" ]; then
+            echo "::error::The APK is not signed with the key in assets/official/cert_fp.txt. Run scripts/make_keys.sh and commit."
+            exit 1
+          fi
+          sha256sum MasterDM.apk | tee MasterDM.apk.sha256
+
+      - name: Keep the APK as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MasterDM-apk
+          path: MasterDM.apk
+
+      - name: Publish the APK and the engine bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FP="$(tr -d '[:space:]' < app/src/main/assets/official/cert_fp.txt)"
+          SHA="$(cut -d' ' -f1 MasterDM.apk.sha256)"
+          cp engines-versions.json versions.json
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest MasterDM.apk MasterDM.apk.sha256 \
+            --title "Master DM (latest)" \
+            --notes "Official build by MaaNn. Verify before installing.
+          Signing certificate SHA-256: $FP
+          APK SHA-256: $SHA
+          Check: apksigner verify --print-certs MasterDM.apk  (the certificate digest must match the line above)."
+          gh release delete engines --yes --cleanup-tag || true
+          gh release create engines engines.zip engines.sig versions.json \
+            --title "Engines (auto-update source)" \
+            --notes "Signed engine bundle read by the app's updater. Rebuilt every Monday."

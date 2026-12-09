@@ -1,0 +1,277 @@
+package dev.masterdm
+
+import android.content.Context
+import android.os.Environment
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+enum class EngineId(val label: String, val bin: String) {
+    HYDRA("Hydra", "hydra"),
+    ARIA2("aria2c", "aria2c"),
+    WGET2("Wget2", "wget2"),
+    AXEL("Axel", "axel"),
+    LFTP("lftp", "lftp"),
+    CURL("curl", "curl")
+}
+
+/** How a download reaches the internet. */
+enum class NetMode(val label: String) {
+    SYSTEM("Automatic"),
+    BOTH("Wi\u2011Fi + Mobile data"),
+    WIFI("Wi\u2011Fi only"),
+    CELL("Mobile data only");
+
+    companion object {
+        fun of(s: String): NetMode = values().firstOrNull { it.name == s } ?: SYSTEM
+    }
+}
+
+/** Live numbers for one network (Wi-Fi or mobile data) while a download uses both. */
+data class LaneStat(val label: String, val speed: Long, val active: Int, val bytes: Long, val enabled: Boolean)
+
+val DEFAULT_DIR: String =
+    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path + "/MasterDM"
+
+/** Everything the user can tweak for one download. */
+data class DlOptions(
+    val engine: EngineId = EngineId.HYDRA,
+    val url: String = "",
+    val dir: String = DEFAULT_DIR,
+    val fileName: String = "",
+    /** 0 = automatic. */
+    val connections: Int = 16,
+    /** e.g. "2M", "500k". Empty = unlimited. */
+    val speedLimit: String = "",
+    val userAgent: String = "",
+    val referer: String = "",
+    /** One "Name: value" per line. */
+    val headers: String = "",
+    val cookie: String = "",
+    /** user:password */
+    val login: String = "",
+    val proxy: String = "",
+    val insecure: Boolean = false,
+    val retries: Int = 5,
+    val timeoutSec: Int = 30,
+    /** sha256:HEX, sha1:HEX, md5:HEX or bare hex. Verified by the app after download. */
+    val checksum: String = "",
+    /** Raw extra arguments appended to the engine command. */
+    val extraArgs: String = "",
+
+    // ---- settings that only some engines have ----
+    /** aria2c -s: number of pieces/connections (1-16). */
+    val split: Int = 16,
+    /** aria2c -k: smallest range worth splitting, in MiB (aria2c's own default is 20). */
+    val minSplitMb: Int = 1,
+    /** aria2c --file-allocation: none | prealloc | trunc | falloc. */
+    val fileAlloc: String = "none",
+    /** aria2c --lowest-speed-limit, e.g. "10K"; blank = off. */
+    val lowestSpeed: String = "",
+    /** Wget2 --chunk-size in MiB; 0 = off (single stream). */
+    val chunkMb: Int = 1,
+    /** Wget2 --http2. */
+    val http2: Boolean = true,
+    /** Wget2 --tcp-fastopen. */
+    val tcpFastOpen: Boolean = false,
+    /** Hydra --adaptive: treat the connection count as a ceiling and measure. */
+    val adaptive: Boolean = false,
+    /** Hydra --polite: one connection per host. */
+    val polite: Boolean = false,
+    /** Resume a partial file (Hydra, aria2c, Wget2; Axel always resumes by itself). */
+    val resume: Boolean = true,
+    /** IPv4 only (all four engines can do this). */
+    val ipv4Only: Boolean = false,
+    /** Hydra --max-redirs / Axel --max-redirect; 0 = engine default. */
+    val maxRedirects: Int = 0,
+    /** Hydra, aria2c, Wget2 --connect-timeout; 0 = engine default. */
+    val connectTimeoutSec: Int = 0,
+    /** NetMode name: SYSTEM, BOTH, WIFI or CELL. */
+    val netMode: String = "SYSTEM",
+    /** Stop using mobile data for this download after this many MB; 0 = no limit. */
+    val cellCapMb: Int = 0
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("engine", engine.name)
+        put("url", url)
+        put("dir", dir)
+        put("fileName", fileName)
+        put("connections", connections)
+        put("speedLimit", speedLimit)
+        put("userAgent", userAgent)
+        put("referer", referer)
+        put("headers", headers)
+        put("cookie", cookie)
+        put("login", login)
+        put("proxy", proxy)
+        put("insecure", insecure)
+        put("retries", retries)
+        put("timeoutSec", timeoutSec)
+        put("checksum", checksum)
+        put("extraArgs", extraArgs)
+        put("split", split)
+        put("minSplitMb", minSplitMb)
+        put("fileAlloc", fileAlloc)
+        put("lowestSpeed", lowestSpeed)
+        put("chunkMb", chunkMb)
+        put("http2", http2)
+        put("tcpFastOpen", tcpFastOpen)
+        put("adaptive", adaptive)
+        put("polite", polite)
+        put("resume", resume)
+        put("ipv4Only", ipv4Only)
+        put("maxRedirects", maxRedirects)
+        put("connectTimeoutSec", connectTimeoutSec)
+        put("netMode", netMode)
+        put("cellCapMb", cellCapMb)
+    }
+
+    companion object {
+        fun fromJson(j: JSONObject): DlOptions = DlOptions(
+            engine = runCatching { EngineId.valueOf(j.optString("engine")) }.getOrDefault(EngineId.HYDRA),
+            url = j.optString("url", ""),
+            dir = j.optString("dir", DEFAULT_DIR).ifBlank { DEFAULT_DIR },
+            fileName = j.optString("fileName", ""),
+            connections = j.optInt("connections", 16),
+            speedLimit = j.optString("speedLimit", ""),
+            userAgent = j.optString("userAgent", ""),
+            referer = j.optString("referer", ""),
+            headers = j.optString("headers", ""),
+            cookie = j.optString("cookie", ""),
+            login = j.optString("login", ""),
+            proxy = j.optString("proxy", ""),
+            insecure = j.optBoolean("insecure", false),
+            retries = j.optInt("retries", 5),
+            timeoutSec = j.optInt("timeoutSec", 30),
+            checksum = j.optString("checksum", ""),
+            extraArgs = j.optString("extraArgs", ""),
+            split = j.optInt("split", 16),
+            minSplitMb = j.optInt("minSplitMb", 1),
+            fileAlloc = j.optString("fileAlloc", "none"),
+            lowestSpeed = j.optString("lowestSpeed", ""),
+            chunkMb = j.optInt("chunkMb", 1),
+            http2 = j.optBoolean("http2", true),
+            tcpFastOpen = j.optBoolean("tcpFastOpen", false),
+            adaptive = j.optBoolean("adaptive", false),
+            polite = j.optBoolean("polite", false),
+            resume = j.optBoolean("resume", true),
+            ipv4Only = j.optBoolean("ipv4Only", false),
+            maxRedirects = j.optInt("maxRedirects", 0),
+            connectTimeoutSec = j.optInt("connectTimeoutSec", 0),
+            netMode = j.optString("netMode", "SYSTEM"),
+            cellCapMb = j.optInt("cellCapMb", 0)
+        )
+    }
+}
+
+enum class JobStatus { QUEUED, RUNNING, DONE, FAILED, PAUSED }
+
+/** One download in the list. (Named DlJob to avoid clashing with kotlinx.coroutines.Job.) */
+data class DlJob(
+    val id: Long,
+    val opts: DlOptions,
+    val fileName: String,
+    val status: JobStatus = JobStatus.QUEUED,
+    /** -1 = unknown. */
+    val percent: Float = -1f,
+    val downloaded: Long = 0,
+    val total: Long = 0,
+    val speed: Long = 0,
+    val eta: String = "",
+    val message: String = "",
+    val log: List<String> = emptyList(),
+    val command: String = "",
+    val lanes: List<LaneStat> = emptyList(),
+    val startedAt: Long = 0
+) {
+    val outPath: String get() = File(opts.dir, fileName).path
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("opts", opts.toJson())
+        put("fileName", fileName)
+        put("status", status.name)
+        put("percent", percent.toDouble())
+        put("downloaded", downloaded)
+        put("total", total)
+        put("message", message)
+    }
+
+    companion object {
+        fun fromJson(j: JSONObject): DlJob = DlJob(
+            id = j.getLong("id"),
+            opts = DlOptions.fromJson(j.getJSONObject("opts")),
+            fileName = j.optString("fileName", "download.bin"),
+            status = runCatching { JobStatus.valueOf(j.optString("status")) }.getOrDefault(JobStatus.PAUSED),
+            percent = j.optDouble("percent", -1.0).toFloat(),
+            downloaded = j.optLong("downloaded", 0),
+            total = j.optLong("total", 0),
+            message = j.optString("message", "")
+        )
+    }
+}
+
+/**
+ * Remembers settings separately for each engine (so aria2c keeps its own split size,
+ * Wget2 its own chunk size, and so on) plus which engine was used last.
+ * The URL and file name are never remembered.
+ */
+object Prefs {
+    private const val FILE = "masterdm_prefs"
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun lastEngine(ctx: Context): EngineId =
+        runCatching { EngineId.valueOf(sp(ctx).getString("last_engine", "")!!) }.getOrDefault(EngineId.HYDRA)
+
+    fun loadFor(ctx: Context, id: EngineId): DlOptions {
+        val saved = sp(ctx).getString("opts_${id.name}", null)
+        val base = runCatching { DlOptions.fromJson(JSONObject(saved!!)) }.getOrNull()
+            ?: Engines.defaultsFor(id)
+        return base.copy(engine = id, url = "", fileName = "")
+    }
+
+    fun load(ctx: Context): DlOptions = loadFor(ctx, lastEngine(ctx))
+
+    fun save(ctx: Context, o: DlOptions) {
+        sp(ctx).edit()
+            .putString("opts_${o.engine.name}", o.copy(url = "", fileName = "", login = "", cookie = "").toJson().toString())
+            .putString("last_engine", o.engine.name)
+            .apply()
+    }
+}
+
+/** App-wide settings (not per download). */
+object AppSettings {
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("masterdm_app", Context.MODE_PRIVATE)
+    fun autoUpdate(ctx: Context) = sp(ctx).getBoolean("auto_update", true)
+    fun setAutoUpdate(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("auto_update", v).apply()
+    /** Optional GitHub token, only needed when the repo that builds the engines is private. */
+    fun token(ctx: Context): String = SecureStore.decrypt(sp(ctx).getString("gh_token_enc", "") ?: "")
+    fun setToken(ctx: Context, v: String) {
+        val enc = runCatching { SecureStore.encrypt(v.trim()) }.getOrDefault("")
+        sp(ctx).edit().remove("gh_token").putString("gh_token_enc", enc).apply()
+    }
+    fun repo(ctx: Context): String {
+        val saved = sp(ctx).getString("repo", "") ?: ""
+        return if (saved.isNotBlank()) saved else BuildConfig.REPO_SLUG
+    }
+    fun setRepo(ctx: Context, v: String) = sp(ctx).edit().putString("repo", v.trim()).apply()
+    /** How many downloads run at once; the rest wait in the queue. */
+    fun maxParallel(ctx: Context) = sp(ctx).getInt("max_parallel", 3)
+    fun setMaxParallel(ctx: Context, v: Int) = sp(ctx).edit().putInt("max_parallel", v.coerceIn(1, 8)).apply()
+    fun wifiOnly(ctx: Context) = sp(ctx).getBoolean("wifi_only", false)
+    fun setWifiOnly(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("wifi_only", v).apply()
+    fun chargingOnly(ctx: Context) = sp(ctx).getBoolean("charging_only", false)
+    fun setChargingOnly(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("charging_only", v).apply()
+    fun lastCheck(ctx: Context) = sp(ctx).getLong("last_check", 0L)
+    fun setLastCheck(ctx: Context, t: Long) = sp(ctx).edit().putLong("last_check", t).apply()
+}
+
+internal fun jobsToJson(list: List<DlJob>): String =
+    JSONArray().also { a -> list.forEach { a.put(it.toJson()) } }.toString()
+
+internal fun jobsFromJson(s: String): List<DlJob> = runCatching {
+    val a = JSONArray(s)
+    (0 until a.length()).map { DlJob.fromJson(a.getJSONObject(it)) }
+}.getOrDefault(emptyList())
