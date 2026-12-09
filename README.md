@@ -246,67 +246,6 @@ flowchart LR
 | Build & release | **Gradle**, **GitHub Actions**, **Python** (engine packaging), **Bash** (key setup) |
 | Security | APK signing with a private key held only in GitHub secrets, ECDSA-signed engine bundles (SHA-256), Android Keystore encryption |
 
-## 🏗️ Build it yourself
-
-Everything builds on GitHub Actions for free. You can do all of it from a phone in Termux.
-
-```bash
-pkg update -y && pkg upgrade -y
-pkg install -y git gh unzip zip curl openjdk-17 openssl-tool coreutils python
-termux-setup-storage                      # tap Allow
-```
-
-#### 1. Make your own copy of the repository
-```bash
-gh auth login        # GitHub.com -> HTTPS -> "Login with a web browser" -> enter the code shown
-gh repo clone maan279/master-dm && cd master-dm
-rm -rf .git && git init -b main && git add -A && git commit -m "Master DM"
-gh repo create master-dm --public --source=. --push
-```
-Pushing starts a build, but **it will stop with "Signing secrets are missing"** until you do step 2. That is expected. Your build gets its own signing key, so it cannot install over the official app (uninstall that first) and the official app's engine updates will not apply to it.
-
-#### 2. Create your two private keys (once)
-```bash
-pkg install -y openjdk-17 openssl-tool coreutils
-bash scripts/make_keys.sh
-```
-This creates the APK signing key and the engine-update key, stores them **only** as GitHub secrets, and writes just the public parts into the project. It prints your official fingerprint and a backup folder `~/masterdm-keys-backup`.
-**Copy that folder somewhere safe now** (cloud drive, another device). If you lose it nobody can update old installs; if it leaks, someone could sign fakes as you. Never put it in the repo.
-Then publish the public parts, which starts the real build:
-```bash
-git add -A && git commit -m "Add public keys" && git push
-```
-
-#### 3. Wait for the build, then install
-First time takes roughly 20-40 minutes (Hydra compiles from Rust).
-```bash
-gh run watch          # pick the run; it exits when the build finishes
-gh release download latest -p MasterDM.apk -D ~/storage/downloads --clobber
-```
-Open your Files app -> Download -> `MasterDM.apk` -> Install (allow "install unknown apps" for the Files app if asked).
-In the app, **About** should say **Official build**.
-
-#### 4. First launch
-Allow the Storage permission. The first start shows "Preparing engines..." for a few seconds.
-Then: paste link -> choose engine -> (optional) folder / name / connections / speed limit -> **Start download**.
-**Max speed** sets the engine's fastest values and no speed limit. "More options" shows headers, cookies, login, proxy, checksum, and the exact command that will run.
-You can also share a link from your browser to Master DM.
-
-#### 5. Engine updates (nothing to do)
-The build also publishes the engines as a release named `engines`. The app reads it by itself.
-- Nothing to do. The app always uses the repository it was built from (set at build time), so keep that repository **public**. There is no repo or token box in the app.
-- The app installs an engine update only if its signature matches your engine-update key, so nobody else can push engines to your users.
-- A new APK (new app features) only comes from you re-running the build: `gh workflow run build.yml`, then step 4 again.
-
-#### Compile check on the phone (optional)
-1. Android SDK: `pkg install -y gradle aapt aapt2`, then install the SDK (for example with https://github.com/illegalvoid/termux-build-apps), accept the licences and set `ANDROID_HOME`.
-2. Make Gradle use Termux's own aapt2: `echo "android.aapt2FromMavenOverride=$PREFIX/bin/aapt2" >> ~/.gradle/gradle.properties`.
-3. `cd ~/master-dm && gradle :app:compileDebugKotlin`
-
-#### If the build fails
-```bash
-gh run view --log-failed | tail -80
-```
 
 ## 🙏 Credits & licence
 
