@@ -178,7 +178,14 @@ object DownloadManager {
                 fail(id, "${o.engine.label} is not inside this build of the app.")
                 return
             }
+            // Android 11+ refuses a plain mkdir of Android/data/<this app>/files; asking the system
+            // for the app's external folders makes it create them.
+            runCatching { app.getExternalFilesDirs(null) }
             File(o.dir).mkdirs()
+            if (!File(o.dir).isDirectory) {
+                fail(id, "The download folder ${o.dir} does not exist and could not be created. Pick another folder.")
+                return
+            }
             // Wi-Fi + mobile data: start the local balancing proxy and point the engine at it.
             var eff = o
             val mode = NetMode.of(o.netMode)
