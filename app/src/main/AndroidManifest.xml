@@ -66,6 +66,26 @@
                 <data android:pathPattern=".*\\.mp4" />
                 <data android:pathPattern=".*\\.torrent" />
             </intent-filter>
+            <!-- Browsers that hand a download to another app (e.g. an "external download manager"
+                 setting) send the link together with the file's type. Plain web pages carry no type,
+                 so this never takes over ordinary link taps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:scheme="ftp" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <!-- "Master DM" in the menu that appears when text is selected, e.g. a link in a chat -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <service

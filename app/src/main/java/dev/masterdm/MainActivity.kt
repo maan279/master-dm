@@ -60,9 +60,13 @@ class MainActivity : ComponentActivity() {
         if (i?.action == Intent.ACTION_VIEW) {
             i.data?.toString()?.takeIf { it.isNotBlank() }?.let { sharedUrl.value = it }
         }
-        if (i?.action == Intent.ACTION_SEND) {
-            val t = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-            Regex("""(?i)(https?|ftp)://\S+""").find(t)?.value?.let { sharedUrl.value = it }
+        val text = when (i?.action) {
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            else -> null
+        }.orEmpty()
+        if (text.isNotBlank()) {
+            Regex("""(?i)(https?|ftp)://\S+|magnet:\?\S+""").find(text)?.value?.let { sharedUrl.value = it }
         }
     }
 }
