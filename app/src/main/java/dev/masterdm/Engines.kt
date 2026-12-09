@@ -184,6 +184,10 @@ object Engines {
             put("TMPDIR", ctx.cacheDir.path)
             put("PREFIX", usr)
             put("TERM", "dumb")
+            // OpenSSL 3 providers (legacy.so). Without this, libcrypto looks in Termux's own
+            // prefix, which the app cannot read, and aria2 exits with
+            // "OSSL_PROVIDER_load 'legacy' failed".
+            put("OPENSSL_MODULES", "$usr/lib/ossl-modules")
             put("SSL_CERT_FILE", ca)
             put("CURL_CA_BUNDLE", ca)
             if (o.proxy.isNotBlank()) {
@@ -373,7 +377,12 @@ object Engines {
         """\[#\w+\s+([\d.]+)([KMGT]?i?B)/([\d.]+)([KMGT]?i?B)\((\d+)%\).*?DL:([\d.]+)([KMGT]?i?B)(?:.*?ETA:([^\]\s]+))?"""
     )
     private val PCT = Regex("""(\d{1,3}(?:\.\d+)?)\s*%(?!\w)""")
-    private val SPD = Regex("""([\d.]+)\s*([KMGT]?i?B?)(?:/s|ps)""", RegexOption.IGNORE_CASE)
+    // The look-behind stops paths such as ".../aria2/src/..." from being read as "2/s".
+    private val SPD = Regex("""(?<![\w/.])([\d.]+)\s*([KMGT]?i?B?)(?:/s|ps)\b""", RegexOption.IGNORE_CASE)
+    private val ERRORISH = Regex("""error|exception|fail|denied|cannot|can't|unable|not found|refused|abort""", RegexOption.IGNORE_CASE)
+
+    /** A line that reads like an error is always kept in the log, even if it also matches a progress pattern. */
+    fun looksLikeError(line: String) = ERRORISH.containsMatchIn(line)
     private val DONE = Regex("""%\s+([\d.]+)\s*([KMGT]?i?B)\b""", RegexOption.IGNORE_CASE)
     private val ANSI = Regex("\u001B\\[[0-9;?]*[A-Za-z]")
 

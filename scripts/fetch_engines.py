@@ -147,6 +147,18 @@ def main():
             shutil.copy2(src, os.path.join(out, "lib", os.path.basename(src)), follow_symlinks=True)
             n_libs += 1
 
+    # OpenSSL 3 loads "providers" (legacy.so, ...) from lib/ossl-modules at run time. Termux's
+    # libcrypto looks for them under /data/data/com.termux/..., which the app cannot read, so
+    # aria2 dies at start-up with "OSSL_PROVIDER_load 'legacy' failed" unless they are bundled
+    # here and OPENSSL_MODULES points at them (see Engines.env).
+    mods = glob.glob(os.path.join(usr, "lib", "ossl-modules", "*.so"))
+    if not any(os.path.basename(m) == "legacy.so" for m in mods):
+        raise SystemExit("OpenSSL legacy provider (lib/ossl-modules/legacy.so) missing; aria2 would not start.")
+    os.makedirs(os.path.join(out, "lib", "ossl-modules"), exist_ok=True)
+    for src in mods:
+        shutil.copy2(src, os.path.join(out, "lib", "ossl-modules", os.path.basename(src)), follow_symlinks=True)
+    print("OpenSSL modules:", ", ".join(sorted(os.path.basename(m) for m in mods)))
+
     cert = os.path.join(usr, "etc", "tls", "cert.pem")
     if os.path.isfile(cert):
         shutil.copy2(cert, os.path.join(out, "etc", "tls", "cert.pem"), follow_symlinks=True)

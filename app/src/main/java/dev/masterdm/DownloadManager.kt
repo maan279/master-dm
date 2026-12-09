@@ -23,6 +23,8 @@ import java.util.concurrent.ConcurrentHashMap
  * The UI and the foreground service both just watch [jobs].
  */
 object DownloadManager {
+    private const val TAG = "MasterDM"
+    private const val TAIL_LINES = 25
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _jobs = MutableStateFlow<List<DlJob>>(emptyList())
@@ -167,6 +169,9 @@ object DownloadManager {
         val out = File(o.dir, job.fileName)
         var balancer: Balancer? = null
         val handles = mutableListOf<NetHandle>()
+        var workDir: File = app.filesDir
+        var rawLog: java.io.BufferedWriter? = null
+        val tail = ArrayDeque<String>()
         try {
             Engines.install(app)
             if (!Engines.available(app, o.engine)) {
@@ -208,10 +213,18 @@ object DownloadManager {
             val shown = redact(cmd.joinToString(" ") { quoteForDisplay(it) })
             update(id, persist = false) { it.copy(command = shown, log = (it.log + "$ $shown").takeLast(300)) }
 
+            workDir = File(o.dir).takeIf { it.isDirectory } ?: app.filesDir
             val pb = ProcessBuilder(cmd)
-                .directory(File(o.dir).takeIf { it.isDirectory } ?: app.filesDir)
+                .directory(workDir)
                 .redirectErrorStream(true)
+                // Nothing to type into: an open pipe on stdin could make an engine wait forever.
+                .redirectInput(File("/dev/null"))
             pb.environment().putAll(Engines.env(app, eff))
+            rawLog = rawLogFile(id).also { f ->
+                f.parentFile?.mkdirs()
+                f.writeText("$ $shown\n")
+            }.bufferedWriter()
+            tail.clear()
             val p = pb.start()
             procs[id] = p
 
@@ -239,17 +252,22 @@ object DownloadManager {
 
             val reader = p.inputStream.bufferedReader()
             val sb = StringBuilder()
+            fun emit() {
+                if (sb.isEmpty()) return
+                val raw = sb.toString()
+                sb.setLength(0)
+                // Every line, unfiltered, goes to the raw log file and the failure tail.
+                runCatching { rawLog?.apply { write(raw); write("\n"); flush() } }
+                Engines.clean(raw).takeIf { it.isNotEmpty() }?.let { tail.addLast(it); while (tail.size > TAIL_LINES) tail.removeFirst() }
+                handleLine(id, raw)
+            }
             while (true) {
                 val ch = reader.read()
                 if (ch < 0) break
-                if (ch == '\r'.code || ch == '\n'.code) {
-                    if (sb.isNotEmpty()) {
-                        handleLine(id, sb.toString())
-                        sb.setLength(0)
-                    }
-                } else if (sb.length < 4000) sb.append(ch.toChar())
+                if (ch == '\r'.code || ch == '\n'.code) emit()
+                else if (sb.length < 4000) sb.append(ch.toChar())
             }
-            if (sb.isNotEmpty()) handleLine(id, sb.toString())
+            emit()
             val code = p.waitFor()
             ticker.cancel()
             procs.remove(id)
@@ -258,26 +276,56 @@ object DownloadManager {
             when {
                 reason != null -> update(id) { it.copy(status = reason, speed = 0, eta = "", message = "Paused") }
                 code == 0 && (out.isFile || isTorrent(o.url)) -> finish(id, o, out)
-                else -> fail(id, "Engine exited with code $code. Open the log for details.")
+                else -> failWithReport(id, o, code, workDir, tail.toList())
             }
         } catch (e: Exception) {
             procs.remove(id)
-            fail(id, "Could not start: ${e.message}")
+            android.util.Log.w(TAG, "job $id could not start", e)
+            fail(id, "Could not start ${o.engine.label}: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
+            runCatching { rawLog?.close() }
             balancer?.stop()
             handles.forEach { it.release() }
             update(id, persist = false) { it.copy(lanes = emptyList()) }
         }
     }
 
+    /** The engine's complete, unfiltered output for one job (progress lines included). */
+    private fun rawLogFile(id: Long) = File(app.cacheDir, "engine-logs/job-$id.log")
+
+    /**
+     * A non-zero exit: say what the engine said, plus the facts needed to tell a
+     * permission/folder problem from a network one.
+     */
+    private fun failWithReport(id: Long, o: DlOptions, code: Int, workDir: File, tail: List<String>) {
+        val dir = File(o.dir)
+        val writable = dir.isDirectory && runCatching {
+            val probe = File(dir, ".mdm-write-test-$id")
+            probe.writeText("x"); probe.delete()
+        }.isSuccess
+        val reason = tail.lastOrNull { Engines.looksLikeError(it) && !it.startsWith("Exception caught") }
+            ?: tail.lastOrNull()
+        val headline = when {
+            reason == null -> "${o.engine.label} exited with code $code without printing anything."
+            "OSSL_PROVIDER_load" in reason ->
+                "${o.engine.label} could not load its OpenSSL module (exit $code). This build is missing lib/ossl-modules; update the app."
+            else -> "${o.engine.label} failed (exit $code): ${reason.take(300)}"
+        }
+        val facts = "exit code $code, uid ${android.os.Process.myUid()}, working dir ${workDir.path}, " +
+            "download folder ${dir.path} ${if (writable) "is writable" else "is NOT writable"}"
+        appendLog(id, "--- engine failed: $facts")
+        appendLog(id, "--- last ${tail.size} lines of output (full output: ${rawLogFile(id).path}):")
+        tail.forEach { appendLog(id, "  $it") }
+        android.util.Log.w(TAG, "job $id: $headline | $facts | ${tail.joinToString(" / ")}")
+        fail(id, "$headline\n$facts")
+    }
+
     private fun handleLine(id: Long, raw: String) {
         val line = Engines.clean(raw)
         if (line.isEmpty()) return
         val p = Engines.parseLine(line)
-        if (p == null) {
-            appendLog(id, line)
-            return
-        }
+        if (p == null || Engines.looksLikeError(line)) appendLog(id, line)
+        if (p == null) return
         val now = System.currentTimeMillis()
         lastParsed[id] = now
         if (now - (lastUi[id] ?: 0L) < 250) return
