@@ -29,6 +29,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -74,20 +76,26 @@ fun HeroCard(jobs: List<DlJob>) {
     val cell = running.flatMap { it.lanes }.filter { it.label.startsWith("Mobile") }
     val brush = Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary))
     val on = MaterialTheme.colorScheme.onPrimary
-    Box(Modifier.fillMaxWidth().background(brush, RoundedCornerShape(32.dp)).padding(20.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Current speed", color = on.copy(alpha = 0.8f), fontSize = 13.sp)
+    // One slim row: speed on the left, a small live graph on the right while something downloads.
+    Row(
+        Modifier.fillMaxWidth().background(brush, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
             Text(
                 if (running.isEmpty()) "Idle" else formatBytes(speed) + "/s",
-                color = on, fontSize = 38.sp, fontWeight = FontWeight.Bold
+                color = on, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1
             )
-            Sparkline(history, on, Modifier.padding(vertical = 6.dp))
             val sub = buildString {
                 append(if (running.isEmpty()) "No active downloads" else "${running.size} active")
                 if (wifi.isNotEmpty()) append("  •  Wi‑Fi ${formatBytes(wifi.sumOf { it.speed })}/s")
                 if (cell.isNotEmpty()) append("  •  Data ${formatBytes(cell.sumOf { it.speed })}/s")
             }
-            Text(sub, color = on.copy(alpha = 0.9f), fontSize = 13.sp)
+            Text(sub, color = on.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1)
+        }
+        if (running.isNotEmpty() && history.size > 1) {
+            Sparkline(history, on, Modifier.width(110.dp), height = 36.dp)
         }
     }
 }
@@ -130,8 +138,31 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
     val sp = Engines.spec(o.engine)
     val mode = NetMode.of(o.netMode)
 
+    val limitBad = o.speedLimit.isNotBlank() && parseRate(o.speedLimit) == null
+    fun start() {
+        val u = o.url.trim()
+        if (!Regex("""(?i)^((https?|ftp)://\S+|magnet:\?\S+)$""").matches(u)) {
+            Toast.makeText(ctx, "Paste a valid http, https, ftp or magnet link first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (limitBad) {
+            Toast.makeText(ctx, "Fix the speed limit first (like 500k or 5M)", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val finalName = sanitizeName(name).ifBlank { "download.bin" }
+        // Torrents and magnet links only work with aria2, so switch to it (with its own saved settings).
+        val base = if (isTorrent(u) && o.engine != EngineId.ARIA2) Engines.switchEngine(o, Prefs.loadFor(ctx, EngineId.ARIA2)) else o
+        val fixed = base.copy(url = u, fileName = finalName)
+        Prefs.save(ctx, fixed)
+        DownloadManager.enqueue(fixed, finalName, probe?.size ?: 0)
+        o = o.copy(url = "", fileName = "")
+        onStarted()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+    // Everything above the Start button scrolls; the button itself stays pinned at the bottom.
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         val trust = remember { Integrity.check(ctx) }
@@ -275,35 +306,19 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
             }
         }
 
-        val limitBad = o.speedLimit.isNotBlank() && parseRate(o.speedLimit) == null
-        Button(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            shape = RoundedCornerShape(24.dp),
-            onClick = {
-                val u = o.url.trim()
-                if (!Regex("""(?i)^((https?|ftp)://\S+|magnet:\?\S+)$""").matches(u)) {
-                    Toast.makeText(ctx, "Paste a valid http, https, ftp or magnet link first", Toast.LENGTH_SHORT).show()
-                    return@Button
-                }
-                if (limitBad) {
-                    Toast.makeText(ctx, "Fix the speed limit first (like 500k or 5M)", Toast.LENGTH_SHORT).show()
-                    return@Button
-                }
-                val finalName = sanitizeName(name).ifBlank { "download.bin" }
-                // Torrents and magnet links only work with aria2, so switch to it (with its own saved settings).
-                val base = if (isTorrent(u) && o.engine != EngineId.ARIA2) Engines.switchEngine(o, Prefs.loadFor(ctx, EngineId.ARIA2)) else o
-                val fixed = base.copy(url = u, fileName = finalName)
-                Prefs.save(ctx, fixed)
-                DownloadManager.enqueue(fixed, finalName, probe?.size ?: 0)
-                o = o.copy(url = "", fileName = "")
-                onStarted()
-            }
-        ) { Text("Start download with ${o.engine.label}", Modifier.padding(vertical = 6.dp), fontSize = 16.sp) }
-
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = { sendToAdm(ctx, o.url.trim()) }
         ) { Text("Send link to ADM instead") }
+    }
+
+    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
+        Button(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(24.dp),
+            onClick = { start() }
+        ) { Text("Start download with ${o.engine.label}", Modifier.padding(vertical = 6.dp), fontSize = 16.sp) }
+    }
     }
 
     if (showDirs) {

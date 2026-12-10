@@ -76,8 +76,8 @@ fun ProgressRing(progress: Float, spinning: Boolean, size: Dp = 64.dp, color: Co
 
 /** A small line graph of recent values, scaled to its own maximum. */
 @Composable
-fun Sparkline(values: List<Long>, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxWidth().height(56.dp)) {
+fun Sparkline(values: List<Long>, color: Color, modifier: Modifier = Modifier, height: Dp = 56.dp) {
+    Canvas(modifier.fillMaxWidth().height(height)) {
         if (values.size < 2) return@Canvas
         val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L).toFloat()
         val stepX = size.width / (values.size - 1)
