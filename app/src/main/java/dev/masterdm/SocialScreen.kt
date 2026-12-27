@@ -155,7 +155,10 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                 }
             }
             if (mode == "gallery" && Media.siteOf(url) == Media.Site.INSTAGRAM && !Media.loggedIn(ctx, Media.Site.INSTAGRAM)) {
-                SectionCard { LoginHint(Media.Site.INSTAGRAM, onLogin) }
+                Text(
+                    "No login needed to start. If Instagram refuses, you can log in under Settings \u2192 Accounts (optional) and try again.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
 
             SectionCard(title = "What to save") {

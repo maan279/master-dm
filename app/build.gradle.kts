@@ -15,8 +15,8 @@ android {
         // It also keeps classic shared-storage access working for the
         // download folder. This is a sideloaded personal app, not a Play Store one.
         targetSdk = 28
-        versionCode = 11
-        versionName = "3.0.1"
+        versionCode = 12
+        versionName = "3.0.2"
         // "owner/repo" of the GitHub repo that builds the engines; the app downloads engine updates from it.
         val repoSlug = (project.findProperty("repoSlug") as String?) ?: ""
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
@@ -87,6 +87,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.webkit:webkit:1.11.0")
     // Python 3.12 + ffmpeg + QuickJS for yt-dlp and gallery-dl (GPL-3.0, github.com/yausername/youtubedl-android)
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")

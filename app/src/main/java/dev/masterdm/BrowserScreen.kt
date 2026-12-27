@@ -58,6 +58,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 internal fun browserUserAgent(ctx: android.content.Context): String =
     android.webkit.WebSettings.getDefaultUserAgent(ctx).replace("; wv", "").replace(Regex(""" Version/\d+(\.\d+)*"""), "")
 
+/**
+ * Makes the built-in browser look like a normal browser tab to sites: no "X-Requested-With: <app id>"
+ * stamp on requests (Meta's sites leave in-app browsers blank). A root-only switch file
+ * (files/webdebug) turns on page inspection so a failing page can be diagnosed.
+ */
+internal fun prepareWebView(w: WebView) {
+    val ctx = w.context
+    w.settings.userAgentString = browserUserAgent(ctx)
+    runCatching {
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
+            androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(w.settings, emptySet())
+    }
+    runCatching { WebView.setWebContentsDebuggingEnabled(java.io.File(ctx.filesDir, "webdebug").exists()) }
+}
+
 /** Page problems go to the log (tag MasterDM) so a failure can be diagnosed; never cookies or form data. */
 private class LoggingChrome : WebChromeClient() {
     override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
@@ -164,7 +179,7 @@ fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -
                         settings.mediaPlaybackRequiresUserGesture = true
                         settings.setSupportMultipleWindows(false) // no pop-up ads
                         settings.loadWithOverviewMode = true
-                        settings.userAgentString = browserUserAgent(c)
+                        prepareWebView(this)
                         settings.useWideViewPort = true
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         addJavascriptInterface(object {
@@ -284,7 +299,7 @@ fun LoginScreen(site: Media.Site, onDone: () -> Unit) {
                 settings.javaScriptCanOpenWindowsAutomatically = true
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
-                settings.userAgentString = browserUserAgent(c)
+                prepareWebView(this)
                 setBackgroundColor(android.graphics.Color.WHITE)
                 webChromeClient = LoggingChrome()
                 CookieManager.getInstance().setAcceptCookie(true)
@@ -307,6 +322,7 @@ fun LoginScreen(site: Media.Site, onDone: () -> Unit) {
                         return sch != "http" && sch != "https" // ignore "open in the app" links
                     }
                     override fun onPageFinished(view: WebView, url: String) {
+                        android.util.Log.i("MasterDM", "login page finished: ${url.substringBefore('?')}")
                         val all = CookieManager.getInstance().getCookie(site.cookieHost).orEmpty()
                         if (all.split(';').any { it.trim().startsWith(site.sessionCookie + "=") && it.substringAfter('=').isNotBlank() }) {
                             CookieManager.getInstance().flush()
