@@ -76,6 +76,7 @@ object Media {
         return buildMap {
             put("LD_LIBRARY_PATH", "$py/lib:${ffLib(ctx).path}")
             put("PYTHONHOME", py)
+            put("PYTHONPATH", ytdlp(ctx).path)
             put("PYTHONUTF8", "1")
             put("PYTHONIOENCODING", "utf-8")
             put("PYTHONDONTWRITEBYTECODE", "1")
@@ -305,6 +306,18 @@ object Media {
     private fun galleryCommand(ctx: Context, o: DlOptions, fileName: String): List<String> {
         val c = mutableListOf(python(ctx).path, galleryDl(ctx).path)
         c += listOf("-D", galleryFolder(o, fileName).path, "--no-colors")
+        // Wait between page requests (gallery-dl's own Instagram default is 6-12 s, which makes profiles crawl).
+        c += listOf("-o", "sleep-request=" + paceOf(o.galleryPace))
+        // A whole Instagram profile: the Reels tab too, not only the Posts grid.
+        if (o.galleryPick.isBlank() && siteOf(o.url) == Site.INSTAGRAM && isProfile(o.url)) c += listOf("-o", "include=posts,reels")
+        // Videos in the best quality go through yt-dlp (loaded as a module), with ffmpeg to join
+        // video and audio and, with boost, aria2c on 16 connections.
+        val yArgs = org.json.JSONArray().apply {
+            listOf("--ffmpeg-location", ffmpeg(ctx).path, "--js-runtimes", "quickjs:${quickJs(ctx).path}",
+                "--merge-output-format", "mp4", "-N", "8").forEach { put(it) }
+            if (o.boost) listOf("--downloader", "aria2c", "--downloader-args", "aria2c:-x16 -s16 -k1M").forEach { put(it) }
+        }
+        c += listOf("-o", "cmdline-args=$yArgs")
         if (o.galleryRange.isNotBlank()) c += listOf("--range", o.galleryRange.trim())
         else if (o.galleryLimit > 0 && o.galleryPick.isBlank()) c += listOf("--range", "1-${o.galleryLimit}")
         if (o.retries > 0) c += listOf("-R", o.retries.toString())
@@ -336,8 +349,11 @@ object Media {
         data class Err(val message: String, val needsLogin: Site?) : ListResult()
     }
 
+    fun paceOf(p: String) = when (p) { "careful" -> "6.0-12.0"; "fast" -> "1.0-2.5"; else -> "3.0-6.0" }
+
     private fun runGalleryJson(ctx: Context, url: String, range: String?): Pair<String, String> {
-        val cmd = mutableListOf(python(ctx).path, galleryDl(ctx).path, "-j", "--no-colors")
+        // A preview needs only a few requests, so a short wait is safe.
+        val cmd = mutableListOf(python(ctx).path, galleryDl(ctx).path, "-j", "--no-colors", "-o", "sleep-request=1.0-2.0")
         if (range != null) cmd += listOf("--range", range)
         siteOf(url)?.let { s -> if (loggedIn(ctx, s)) cmd += listOf("--cookies", cookieFile(ctx, s).path) }
         cmd += url
@@ -369,7 +385,10 @@ object Media {
         ensure(ctx)?.let { return ListResult.Err(it, null) }
         return try {
             var target = resolved ?: url.trim()
-            if (resolved == null) {
+            val igUser = Regex("""instagram\.com/([\w.]+)/?(\?.*)?$""", RegexOption.IGNORE_CASE).find(url.trim())?.groupValues?.get(1)
+            if (resolved == null && siteOf(url) == Site.INSTAGRAM && isProfile(url) && igUser != null) {
+                target = "https://www.instagram.com/$igUser/posts/"
+            } else if (resolved == null) {
                 // One step without a range, to see whether this link only points on to other pages.
                 val (out, err) = runGalleryJson(ctx, target, "1-1")
                 val a = runCatching { org.json.JSONArray(out) }.getOrNull()

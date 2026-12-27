@@ -98,6 +98,7 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
     var boost by remember { mutableStateOf(true) }
     var zip by remember { mutableStateOf(true) }
     var limit by remember { mutableStateOf(0) }
+    var pace by remember { mutableStateOf("normal") }
     var showDirs by remember { mutableStateOf(false) }
     var startAt by remember { mutableStateOf(0L) }
     var recheck by remember { mutableStateOf(0) }
@@ -243,14 +244,20 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                         )
                         Toggle("Pack everything into one ZIP file", zip) { zip = it }
                         if (picked.isEmpty()) NumField("Only the newest (number of posts, 0 = all)", limit, Modifier.fillMaxWidth()) { limit = it }
+                        Text("Pace (wait between the site's pages)", fontSize = 14.sp)
+                        ChipRow(listOf("Careful" to "careful", "Normal" to "normal", "Fast" to "fast"), pace) { pace = it }
                         Text(
-                            "Instagram slows down very fast downloads, so big profiles take a while on purpose.",
+                            when (pace) {
+                                "careful" -> "6\u201312 s between pages. Slowest, safest for your account."
+                                "fast" -> "1\u20132 s between pages. Quickest, but Instagram may block your account for a while if you download a lot."
+                                else -> "3\u20136 s between pages. Good balance."
+                            } + " Photos and videos themselves download at full speed; whole profiles include Reels.",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 if (info?.isPlaylist == true && mode != "gallery") Toggle("Whole playlist (${info.entries} items)", playlist) { playlist = it }
-                if (mode != "gallery") Toggle("Boost with aria2c (16 connections per file)", boost) { boost = it }
+                Toggle(if (mode == "gallery") "Boost videos with aria2c (16 connections per file)" else "Boost with aria2c (16 connections per file)", boost) { boost = it }
             }
 
             SectionCard(title = "Save to") {
@@ -291,7 +298,7 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                     val o = saved.copy(
                         kind = if (gallery) KIND_GALLERY else KIND_MEDIA, url = u, dir = dir, fileName = name,
                         mediaFormat = fmt, subs = subs, playlist = playlist && info?.isPlaylist == true,
-                        boost = boost, zip = zip, galleryLimit = if (gallery && picked.isNotEmpty()) 0 else limit, title = info?.title ?: base,
+                        boost = boost, zip = zip, galleryPace = pace, galleryLimit = if (gallery && picked.isNotEmpty()) 0 else limit, title = info?.title ?: base,
                         galleryPick = if (gallery && picked.isNotEmpty() && chosen.all { it.postUrl.isNotBlank() }) chosen.joinToString("\n") { it.postUrl } else "",
                         galleryRange = if (gallery && picked.isNotEmpty() && chosen.any { it.postUrl.isBlank() }) chosen.flatMap { it.indices }.sorted().joinToString(",") else "",
                         engine = EngineId.ARIA2, checksum = "", extraArgs = ""

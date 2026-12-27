@@ -119,6 +119,8 @@ data class DlOptions(
     val galleryPick: String = "",
     /** gallery-dl: only these items by position, like "1,4,7-9" (sites without post links). */
     val galleryRange: String = "",
+    /** gallery-dl: wait between a site's page requests: careful (6-12 s), normal (3-6 s) or fast (1-2.5 s). */
+    val galleryPace: String = "normal",
     /** Title shown in the list before the real file name is known. */
     val title: String = ""
 ) {
@@ -164,6 +166,7 @@ data class DlOptions(
         put("galleryLimit", galleryLimit)
         put("galleryPick", galleryPick)
         put("galleryRange", galleryRange)
+        put("galleryPace", galleryPace)
         put("title", title)
     }
 
@@ -210,6 +213,7 @@ data class DlOptions(
             galleryLimit = j.optInt("galleryLimit", 0),
             galleryPick = j.optString("galleryPick", ""),
             galleryRange = j.optString("galleryRange", ""),
+            galleryPace = j.optString("galleryPace", "normal"),
             title = j.optString("title", "")
         )
     }
