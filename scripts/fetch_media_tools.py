@@ -25,10 +25,19 @@ YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
 WHEELS = ["gallery-dl", "requests", "urllib3", "idna", "certifi", "charset-normalizer"]
 
 
-def fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "masterdm-build"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        return r.read()
+def fetch(url: str, tries: int = 5) -> bytes:
+    """Download with retries: one network hiccup on the build server must not fail the build."""
+    import time
+    for n in range(1, tries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "masterdm-build"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.read()
+        except OSError as e:
+            if n == tries:
+                raise
+            print(f"download failed ({e}), retry {n}/{tries - 1} in {10 * n}s", file=sys.stderr)
+            time.sleep(10 * n)
 
 
 def main():
