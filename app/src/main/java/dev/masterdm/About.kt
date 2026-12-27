@@ -61,7 +61,11 @@ private val CREDITS = listOf(
     Credit("Wget2", "GPL-3.0+", "Threaded successor of GNU Wget"),
     Credit("Axel", "GPL-2.0+", "Small, light, honest accelerator"),
     Credit("lftp", "GPL-3.0+", "Sophisticated file transfer with parallel pget"),
-    Credit("curl", "curl (MIT style)", "The Swiss army knife of transfers")
+    Credit("curl", "curl (MIT style)", "The Swiss army knife of transfers"),
+    Credit("yt-dlp", "Unlicense", "Videos and audio from 1,000+ sites"),
+    Credit("gallery-dl", "GPL-2.0", "Photos, galleries and whole profiles"),
+    Credit("FFmpeg", "LGPL/GPL", "Joins video and audio, converts formats"),
+    Credit("Python + QuickJS", "PSF / MIT", "Run the video tools (via youtubedl-android, GPL-3.0)")
 )
 
 private const val MAKER = "MaaNn"
@@ -92,7 +96,7 @@ fun AboutScreen() {
                 Spacer(Modifier.height(12.dp))
                 Text("Master DM", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = on)
                 Text(
-                    "Six download engines. One calm app.", fontSize = 14.sp,
+                    "Six engines, videos from 1,000+ sites. One calm app.", fontSize = 14.sp,
                     color = on.copy(alpha = 0.9f), textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(12.dp))
@@ -142,7 +146,7 @@ fun AboutScreen() {
             listOf(
                 "No ads. Not now, not later.",
                 "No trackers, no accounts, no sign-ups.",
-                "Your links, files and logins stay on your phone.",
+                "Your links, files and logins stay on your phone. Optional site logins happen on the site's own page.",
                 "It only goes online to download what you asked for and to check for engine updates.",
                 "Free and open source, forever."
             ).forEach { CheckLine(it) }

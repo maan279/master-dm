@@ -15,11 +15,20 @@ android {
         // It also keeps classic shared-storage access working for the
         // download folder. This is a sideloaded personal app, not a Play Store one.
         targetSdk = 28
-        versionCode = 9
-        versionName = "2.0.7"
+        versionCode = 10
+        versionName = "3.0.0"
         // "owner/repo" of the GitHub repo that builds the engines; the app downloads engine updates from it.
         val repoSlug = (project.findProperty("repoSlug") as String?) ?: ""
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
+        // The engines and the video tools (Python, ffmpeg, QuickJS) are 64-bit ARM builds.
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    packaging {
+        // Python, ffmpeg and QuickJS are run as programs from the app's native-library folder,
+        // so they must be unpacked on install instead of staying compressed inside the APK.
+        jniLibs { useLegacyPackaging = true }
+        resources { excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*") }
     }
 
     // The release key is never stored in the project. GitHub Actions (or you, in Termux) hands it over
@@ -78,4 +87,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Python 3.12 + ffmpeg + QuickJS for yt-dlp and gallery-dl (GPL-3.0, github.com/yausername/youtubedl-android)
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }

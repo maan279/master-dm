@@ -30,6 +30,18 @@ enum class NetMode(val label: String) {
 /** Live numbers for one network (Wi-Fi or mobile data) while a download uses both. */
 data class LaneStat(val label: String, val speed: Long, val active: Int, val bytes: Long, val enabled: Boolean)
 
+const val KIND_FILE = "FILE"
+const val KIND_MEDIA = "MEDIA"
+const val KIND_GALLERY = "GALLERY"
+
+/** What the list shows as the "engine" of a download. */
+val DlOptions.engineLabel: String
+    get() = when (kind) {
+        KIND_MEDIA -> if (boost) "yt-dlp + aria2c" else "yt-dlp"
+        KIND_GALLERY -> "gallery-dl"
+        else -> engine.label
+    }
+
 val DEFAULT_DIR: String =
     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path + "/MasterDM"
 
@@ -89,7 +101,22 @@ data class DlOptions(
     /** NetMode name: SYSTEM, BOTH, WIFI or CELL. */
     val netMode: String = "SYSTEM",
     /** Stop using mobile data for this download after this many MB; 0 = no limit. */
-    val cellCapMb: Int = 0
+    val cellCapMb: Int = 0,
+    // ---- video / photo downloads (3.0) ----
+    /** FILE = one of the six engines, MEDIA = yt-dlp (video/audio), GALLERY = gallery-dl (photos, profiles). */
+    val kind: String = KIND_FILE,
+    /** best, compat, h2160, h1440, h1080, h720, h480, h360, audio_mp3, audio_m4a */
+    val mediaFormat: String = "best",
+    val subs: Boolean = false,
+    val playlist: Boolean = false,
+    /** Let aria2c (16 connections) do the transfer for yt-dlp. */
+    val boost: Boolean = true,
+    /** gallery-dl: pack the result into one .zip. */
+    val zip: Boolean = true,
+    /** gallery-dl: only the newest N items (0 = all). */
+    val galleryLimit: Int = 0,
+    /** Title shown in the list before the real file name is known. */
+    val title: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("engine", engine.name)
@@ -124,6 +151,14 @@ data class DlOptions(
         put("connectTimeoutSec", connectTimeoutSec)
         put("netMode", netMode)
         put("cellCapMb", cellCapMb)
+        put("kind", kind)
+        put("mediaFormat", mediaFormat)
+        put("subs", subs)
+        put("playlist", playlist)
+        put("boost", boost)
+        put("zip", zip)
+        put("galleryLimit", galleryLimit)
+        put("title", title)
     }
 
     companion object {
@@ -159,7 +194,15 @@ data class DlOptions(
             maxRedirects = j.optInt("maxRedirects", 0),
             connectTimeoutSec = j.optInt("connectTimeoutSec", 0),
             netMode = j.optString("netMode", "SYSTEM"),
-            cellCapMb = j.optInt("cellCapMb", 0)
+            cellCapMb = j.optInt("cellCapMb", 0),
+            kind = j.optString("kind", KIND_FILE),
+            mediaFormat = j.optString("mediaFormat", "best"),
+            subs = j.optBoolean("subs", false),
+            playlist = j.optBoolean("playlist", false),
+            boost = j.optBoolean("boost", true),
+            zip = j.optBoolean("zip", true),
+            galleryLimit = j.optInt("galleryLimit", 0),
+            title = j.optString("title", "")
         )
     }
 }
@@ -267,6 +310,8 @@ object AppSettings {
     fun setWifiOnly(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("wifi_only", v).apply()
     fun chargingOnly(ctx: Context) = sp(ctx).getBoolean("charging_only", false)
     fun setChargingOnly(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("charging_only", v).apply()
+    fun theme(ctx: Context): String = sp(ctx).getString("theme", "SYSTEM") ?: "SYSTEM"
+    fun setTheme(ctx: Context, v: String) = sp(ctx).edit().putString("theme", v).apply()
     fun lastCheck(ctx: Context) = sp(ctx).getLong("last_check", 0L)
     fun setLastCheck(ctx: Context, t: Long) = sp(ctx).edit().putLong("last_check", t).apply()
 }

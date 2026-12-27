@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DownloadManager.init(applicationContext)
         AppSettings.forgetOldGithubSettings(applicationContext)
+        ThemeState.load(applicationContext)
         if (Build.VERSION.SDK_INT >= 23) {
             requestPermissions(
                 arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 1
@@ -46,7 +48,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             MasterTheme {
-                Surface(Modifier.fillMaxSize()) { App(sharedUrl) }
+                App(sharedUrl)
             }
         }
     }
@@ -75,19 +77,46 @@ class MainActivity : ComponentActivity() {
 fun App(shared: MutableState<String?>) {
     val ctx = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
+    var homeMode by remember { mutableStateOf("HUB") }  // HUB, FILE, SOCIAL, BROWSER
+    var socialUrl by remember { mutableStateOf<String?>(null) }
+    var loginSite by remember { mutableStateOf<Media.Site?>(null) }
     val jobs by DownloadManager.jobs.collectAsState()
     val running = jobs.count { it.status == JobStatus.RUNNING }
     val upd by Updater.state.collectAsState()
 
-    LaunchedEffect(shared.value) { if (shared.value != null) tab = 0 }
+    // A shared or tapped link: videos and social posts go to the video screen, everything else to the engines.
+    LaunchedEffect(shared.value) {
+        val s = shared.value ?: return@LaunchedEffect
+        tab = 0
+        if (isSocialLink(s)) {
+            socialUrl = s; shared.value = null; homeMode = "SOCIAL"
+        } else homeMode = "FILE"
+    }
     // Look for newer engines when the app opens (about twice a day), install them if auto-update is on.
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Updater.autoCheck(ctx) } } }
+    // Unpack the video tools in the background, so the first video download starts quickly.
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Media.ensure(ctx) } } }
 
+    BackHandler(enabled = loginSite != null || (tab == 0 && homeMode != "HUB") || tab != 0) {
+        when {
+            loginSite != null -> loginSite = null
+            tab != 0 -> tab = 0
+            else -> homeMode = "HUB"
+        }
+    }
+
+    loginSite?.let { site ->
+        LoginScreen(site) { loginSite = null }
+        return
+    }
+
+    val look = LocalLook.current
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = look.bar ?: androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer) {
                 NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
+                    selected = tab == 0, onClick = { if (tab == 0) homeMode = "HUB"; tab = 0 },
                     icon = { Text("\u2B07", fontSize = 20.sp) }, label = { Text("Home") }
                 )
                 NavigationBarItem(
@@ -113,9 +142,19 @@ fun App(shared: MutableState<String?>) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> HomeScreen(shared, jobs) { tab = 1 }
+                0 -> when (homeMode) {
+                    "FILE" -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                        BackBar("Big file \u00B7 six engines") { homeMode = "HUB" }
+                        Box(Modifier.weight(1f)) { HomeScreen(shared, jobs) { tab = 1; homeMode = "HUB" } }
+                    }
+                    "SOCIAL" -> SocialScreen(socialUrl, onStarted = { tab = 1; homeMode = "HUB"; socialUrl = null },
+                        onBack = { homeMode = "HUB"; socialUrl = null }, onLogin = { loginSite = it })
+                    "BROWSER" -> BrowserScreen(onStarted = { tab = 1 }, onBack = { homeMode = "HUB" },
+                        onSmart = { socialUrl = it; homeMode = "SOCIAL" })
+                    else -> HomeHub(jobs) { mode, url -> if (url != null) { if (mode == "SOCIAL") socialUrl = url else shared.value = url }; homeMode = mode }
+                }
                 1 -> DownloadsScreen(jobs)
-                2 -> SettingsScreen()
+                2 -> SettingsScreen(onLogin = { loginSite = it })
                 else -> AboutScreen()
             }
         }

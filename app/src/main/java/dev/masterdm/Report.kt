@@ -21,7 +21,7 @@ object Report {
     fun text(job: DlJob): String = buildString {
         appendLine("Master DM ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
-        appendLine("Engine: ${job.opts.engine.label}   Network: ${NetMode.of(job.opts.netMode).label}")
+        appendLine("Engine: ${job.opts.engineLabel}   Network: ${NetMode.of(job.opts.netMode).label}")
         appendLine("Status: ${job.status.name.lowercase()}")
         appendLine("Error: ${scrub(job.message, job)}")
         appendLine()
@@ -36,7 +36,7 @@ object Report {
     fun openIssue(ctx: Context, job: DlJob): Boolean {
         val repo = AppSettings.repo(ctx)
         if (repo.isBlank()) return false
-        val title = "${job.opts.engine.label}: ${scrub(job.message, job).take(80)}"
+        val title = "${job.opts.engineLabel}: ${scrub(job.message, job).take(80)}"
         val body = "**What happened**\n\n(describe what you did)\n\n**Report**\n\n```\n${text(job).take(6000)}\n```\n"
         val url = "https://github.com/$repo/issues/new?title=${Uri.encode(title)}&body=${Uri.encode(body)}"
         return runCatching {

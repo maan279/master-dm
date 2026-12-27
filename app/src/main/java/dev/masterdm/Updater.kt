@@ -253,6 +253,17 @@ object Updater {
             }.getOrDefault(false)
             if (!ok) return id.label
         }
+        // yt-dlp from the new set must still run with the Python inside the app.
+        if (Media.ytdlp(ctx).isFile && Media.ensure(ctx) == null) {
+            val ok = runCatching {
+                val pb = ProcessBuilder(Media.python(ctx).path, Media.ytdlp(ctx).path, "--version").redirectErrorStream(true)
+                pb.environment().putAll(Media.env(ctx))
+                val p = pb.start()
+                p.inputStream.readBytes()
+                if (!p.waitFor(60, TimeUnit.SECONDS)) { p.destroyForcibly(); false } else p.exitValue() == 0
+            }.getOrDefault(false)
+            if (!ok) return "yt-dlp"
+        }
         return null
     }
 

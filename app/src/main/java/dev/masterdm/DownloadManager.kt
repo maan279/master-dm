@@ -34,6 +34,7 @@ object DownloadManager {
     private val stopReason = ConcurrentHashMap<Long, JobStatus>()
     private val lastUi = ConcurrentHashMap<Long, Long>()
     private val lastParsed = ConcurrentHashMap<Long, Long>()
+    private val galleryCount = ConcurrentHashMap<Long, Int>()
     @Volatile private var inited = false
 
     /** Total speed of all running downloads, one sample per second (newest last), for the speed graph. */
@@ -185,9 +186,14 @@ object DownloadManager {
         val tail = ArrayDeque<String>()
         try {
             Engines.install(app)
-            if (!Engines.available(app, o.engine)) {
+            if (o.kind == KIND_FILE && !Engines.available(app, o.engine)) {
                 fail(id, "${o.engine.label} is not inside this build of the app.")
                 return
+            }
+            if (o.kind != KIND_FILE) {
+                update(id, persist = false) { it.copy(message = "Preparing video tools...") }
+                Media.ensure(app)?.let { fail(id, it); return }
+                Media.pathsFile(app, id).let { it.parentFile?.mkdirs(); it.delete() }
             }
             // Android 11+ refuses a plain mkdir of Android/data/<this app>/files; asking the system
             // for the app's external folders makes it create them.
@@ -227,7 +233,8 @@ object DownloadManager {
                     appendLog(id, "Using ${lanes.joinToString(" + ") { it.label }} through a local proxy on port $port")
                 }
             }
-            val cmd = Engines.buildCommand(app, eff, job.fileName)
+            val cmd = if (o.kind == KIND_FILE) Engines.buildCommand(app, eff, job.fileName)
+                else Media.buildCommand(app, eff, id, job.fileName)
             val shown = redact(cmd.joinToString(" ") { quoteForDisplay(it) })
             update(id, persist = false) { it.copy(command = shown, log = (it.log + "$ $shown").takeLast(300)) }
 
@@ -237,7 +244,7 @@ object DownloadManager {
                 .redirectErrorStream(true)
                 // Nothing to type into: an open pipe on stdin could make an engine wait forever.
                 .redirectInput(File("/dev/null"))
-            pb.environment().putAll(Engines.env(app, eff))
+            pb.environment().putAll(if (o.kind == KIND_FILE) Engines.env(app, eff) else Media.env(app, eff))
             rawLog = rawLogFile(id).also { f ->
                 f.parentFile?.mkdirs()
                 f.writeText("$ $shown\n")
@@ -255,7 +262,15 @@ object DownloadManager {
                     val j = get(id) ?: break
                     val now = System.currentTimeMillis()
                     balancer?.let { b -> val st = b.stats(); update(id, persist = false) { it.copy(lanes = st) } }
-                    if ((o.engine == EngineId.WGET2 || o.engine == EngineId.LFTP || o.engine == EngineId.CURL) && now - (lastParsed[id] ?: 0L) > 3000) {
+                    if (o.kind == KIND_GALLERY) {
+                        // gallery-dl prints only file names: measure the folder instead.
+                        val dir = Media.galleryFolder(o, j.fileName)
+                        val len = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                        val sp = ((len - lastLen) * 1000 / (now - lastT).coerceAtLeast(1)).coerceAtLeast(0)
+                        update(id, persist = false) { it.copy(downloaded = len, speed = sp) }
+                        lastLen = len
+                        lastT = now
+                    } else if (o.kind == KIND_FILE && (o.engine == EngineId.WGET2 || o.engine == EngineId.LFTP || o.engine == EngineId.CURL) && now - (lastParsed[id] ?: 0L) > 3000) {
                         val len = out.length()
                         val sp = ((len - lastLen) * 1000 / (now - lastT).coerceAtLeast(1)).coerceAtLeast(0)
                         val pct = if (j.total > 0) (len * 100f / j.total).coerceIn(0f, 100f) else -1f
@@ -293,13 +308,15 @@ object DownloadManager {
             val reason = stopReason.remove(id)
             when {
                 reason != null -> update(id) { it.copy(status = reason, speed = 0, eta = "", message = "Paused") }
+                code == 0 && o.kind == KIND_MEDIA -> finishMedia(id)
+                code == 0 && o.kind == KIND_GALLERY -> finishGallery(id, o)
                 code == 0 && (out.isFile || isTorrent(o.url)) -> finish(id, o, out)
                 else -> failWithReport(id, o, code, workDir, tail.toList())
             }
         } catch (e: Exception) {
             procs.remove(id)
             android.util.Log.w(TAG, "job $id could not start", e)
-            fail(id, "Could not start ${o.engine.label}: ${e.javaClass.simpleName}: ${e.message}")
+            fail(id, "Could not start ${o.engineLabel}: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             runCatching { rawLog?.close() }
             balancer?.stop()
@@ -323,7 +340,8 @@ object DownloadManager {
         }.isSuccess
         val reason = tail.lastOrNull { Engines.looksLikeError(it) && !it.startsWith("Exception caught") }
             ?: tail.lastOrNull()
-        val headline = plainError(o.engine.label, code, reason, tail, writable)
+        val headline = (if (o.kind != KIND_FILE) Media.plainError(o, tail.joinToString("\n")) else null)
+            ?: plainError(o.engineLabel, code, reason, tail, writable)
         val facts = "exit code $code, uid ${android.os.Process.myUid()}, working dir ${workDir.path}, " +
             "download folder ${dir.path} ${if (writable) "is writable" else "is NOT writable"}"
         appendLog(id, "--- engine failed: $facts")
@@ -359,7 +377,19 @@ object DownloadManager {
     private fun handleLine(id: Long, raw: String) {
         val line = Engines.clean(raw)
         if (line.isEmpty()) return
-        val p = Engines.parseLine(line)
+        val kind = get(id)?.opts?.kind ?: KIND_FILE
+        if (kind == KIND_GALLERY) {
+            if (line.startsWith("/") || line.startsWith("# /")) {
+                val n = (galleryCount[id] ?: 0) + 1
+                galleryCount[id] = n
+                update(id, persist = false) { it.copy(message = "$n files so far") }
+            } else appendLog(id, line)
+            return
+        }
+        if (kind == KIND_MEDIA) {
+            Media.stageOf(line)?.let { msg -> appendLog(id, line); update(id, persist = false) { it.copy(message = msg) }; return }
+        }
+        val p = (if (kind == KIND_MEDIA) Media.parseProgress(line) else null) ?: if (line.startsWith("MDLP|")) return else Engines.parseLine(line)
         if (p == null || Engines.looksLikeError(line)) appendLog(id, line)
         if (p == null) return
         val now = System.currentTimeMillis()
@@ -402,6 +432,49 @@ object DownloadManager {
                 speed = 0, eta = "", message = msg
             )
         }
+    }
+
+    /** yt-dlp finished: it wrote the final file paths into the job's paths file. */
+    private fun finishMedia(id: Long) {
+        val paths = runCatching { Media.pathsFile(app, id).readLines().map { it.trim() }.filter { it.isNotEmpty() } }.getOrDefault(emptyList())
+        val files = paths.map { File(it) }.filter { it.isFile }
+        runCatching { Media.pathsFile(app, id).delete() }
+        val first = files.firstOrNull()
+        val size = files.sumOf { it.length() }
+        val msg = when {
+            files.size > 1 -> "Saved ${files.size} files in ${first!!.parent}"
+            first != null -> "Saved to ${first.path}"
+            else -> "Finished. Saved in ${get(id)?.opts?.dir}"
+        }
+        update(id) {
+            it.copy(
+                status = JobStatus.DONE, percent = 100f, speed = 0, eta = "", message = msg,
+                fileName = if (files.size == 1) first!!.name else it.fileName,
+                opts = if (files.size == 1) it.opts.copy(dir = first!!.parent ?: it.opts.dir) else it.opts,
+                downloaded = size, total = size
+            )
+        }
+    }
+
+    /** gallery-dl finished: optionally pack the folder into one zip. */
+    private fun finishGallery(id: Long, o: DlOptions) {
+        val job = get(id) ?: return
+        val dir = Media.galleryFolder(o, job.fileName)
+        val files = dir.walkTopDown().filter { it.isFile }.toList()
+        galleryCount.remove(id)
+        if (files.isEmpty()) {
+            fail(id, "Nothing was downloaded. The profile may be private or need a login (Settings \u2192 Accounts).")
+            return
+        }
+        var name = dir.name
+        var msg = "Saved ${files.size} files in ${dir.path}"
+        var size = files.sumOf { it.length() }
+        if (o.zip) {
+            update(id, persist = false) { it.copy(message = "Packing ${files.size} files into a ZIP...", speed = 0) }
+            val z = runCatching { Media.zipFolder(dir) }.getOrNull()
+            if (z != null) { name = z.name; size = z.length(); msg = "Saved ${files.size} files in ${z.path}" }
+        }
+        update(id) { it.copy(status = JobStatus.DONE, percent = 100f, speed = 0, eta = "", message = msg, fileName = name, downloaded = size, total = size) }
     }
 
     private fun fail(id: Long, msg: String) {

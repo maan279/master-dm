@@ -62,6 +62,9 @@ jobs:
       - name: Fetch aria2c, wget2, axel, lftp and curl (Termux Android builds)
         run: python3 scripts/fetch_engines.py app/src/main/assets/engines/usr
 
+      - name: Add the newest yt-dlp and gallery-dl (video and photo downloads)
+        run: python3 scripts/fetch_media_tools.py app/src/main/assets/engines/usr
+
       - name: Write the engine versions and pack the update bundle
         run: |
           python3 - <<'PY'

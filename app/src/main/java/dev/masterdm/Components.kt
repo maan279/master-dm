@@ -39,10 +39,12 @@ fun SectionCard(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val look = LocalLook.current
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        colors = CardDefaults.cardColors(containerColor = look.card ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = look.border?.let { androidx.compose.foundation.BorderStroke(1.dp, it) }
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)

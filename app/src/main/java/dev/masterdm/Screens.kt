@@ -1,5 +1,10 @@
 package dev.masterdm
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -100,6 +105,76 @@ fun HeroCard(jobs: List<DlJob>) {
     }
 }
 
+/** Home: what do you want to download? */
+@Composable
+fun HomeHub(jobs: List<DlJob>, onPick: (mode: String, url: String?) -> Unit) {
+    val ctx = LocalContext.current
+    var clip by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val t = runCatching { cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty() }.getOrDefault("")
+        clip = Regex("""(?i)(https?|ftp)://\S+|magnet:\?\S+""").find(t)?.value
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        HeroCard(jobs)
+        clip?.let { link ->
+            SectionCard {
+                Text("Copied link", style = MaterialTheme.typography.titleSmall)
+                Text(link, fontSize = 12.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onPick(if (isSocialLink(link)) "SOCIAL" else "FILE", link) }) { Text("Download this") }
+                    TextButton(onClick = { clip = null }) { Text("Dismiss") }
+                }
+            }
+        }
+        Text("What do you want to download?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
+        val tiles = listOf(
+            Tile("\uD83C\uDFAC", "Social video & photo", "YouTube, Instagram, TikTok, Facebook, X and 1,000+ sites. Best quality, audio, whole profiles.", "SOCIAL"),
+            Tile("\uD83D\uDD0D", "Find videos on a website", "Open any page, play the video, pick it from the list.", "BROWSER"),
+            Tile("\u26A1", "Big file", "Six engines with many connections: apps, games, ISOs.", "FILE"),
+            Tile("\uD83E\uDDF2", "Torrent or magnet", "Paste a magnet link; aria2 downloads it.", "FILE")
+        )
+        tiles.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { t -> HubTile(t, Modifier.weight(1f)) { onPick(t.mode, null) } }
+            }
+        }
+        Text(
+            "Tip: share a link from any app to Master DM, or select a link and choose Master DM. It opens the right screen by itself.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private data class Tile(val icon: String, val title: String, val text: String, val mode: String)
+
+@Composable
+private fun HubTile(t: Tile, modifier: Modifier, onClick: () -> Unit) {
+    val look = LocalLook.current
+    androidx.compose.material3.Card(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 168.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = look.card ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = look.border?.let { androidx.compose.foundation.BorderStroke(1.dp, it) }
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.size(44.dp).background(
+                    Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)),
+                    RoundedCornerShape(14.dp)
+                ),
+                contentAlignment = Alignment.Center
+            ) { Text(t.icon, fontSize = 22.sp) }
+            Text(t.title, style = MaterialTheme.typography.titleMedium)
+            Text(t.text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
+        }
+    }
+}
+
 @Composable
 fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -> Unit) {
     val ctx = LocalContext.current
@@ -175,7 +250,6 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
                 )
             }
         }
-        HeroCard(jobs)
 
         SectionCard(title = "New download") {
             OutlinedTextField(
@@ -370,7 +444,7 @@ private fun JobCard(j: DlJob, now: Long) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(j.fileName, style = MaterialTheme.typography.titleSmall, maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(j.opts.engine.label)
+                    Pill(j.opts.engineLabel)
                     val nm = NetMode.of(j.opts.netMode)
                     if (nm != NetMode.SYSTEM) Pill(if (nm == NetMode.BOTH) "Wi‑Fi + Data" else nm.label)
                     val (txt, bg, fg) = when (j.status) {
@@ -524,7 +598,7 @@ private fun Stat(label: String, value: String) {
 // ---------------------------------------------------------------------------
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onLogin: (Media.Site) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val st by Updater.state.collectAsState()
@@ -537,6 +611,43 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
+
+        SectionCard(title = "Appearance") {
+            AppTheme.values().forEach { t ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { ThemeState.set(ctx, t) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    androidx.compose.material3.RadioButton(selected = ThemeState.current == t, onClick = { ThemeState.set(ctx, t) })
+                    Column(Modifier.weight(1f)) {
+                        Text(t.label, fontWeight = FontWeight.SemiBold)
+                        Text(t.note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        var acctTick by remember { mutableStateOf(0) }
+        SectionCard(title = "Accounts (optional)") {
+            Text(
+                "Only needed for private posts or when a site blocks apps that are not logged in. You log in on the site's own page; " +
+                    "Master DM never sees your password and keeps the login only on this phone.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            key(acctTick) {
+                Media.Site.values().forEach { site ->
+                    val inn = Media.loggedIn(ctx, site)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(site.label, fontWeight = FontWeight.SemiBold)
+                            Text(if (inn) "Logged in" else "Not logged in", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (inn) OutlinedButton(onClick = { Media.logOut(ctx, site); acctTick++ }) { Text("Log out") }
+                        else FilledTonalButton(onClick = { onLogin(site) }) { Text("Log in") }
+                    }
+                }
+            }
+        }
 
         SectionCard(title = "Engines") {
             EngineId.values().forEach { id ->
@@ -551,6 +662,18 @@ fun SettingsScreen() {
                     if (newer != null && newer != st.installed[id.bin]) Pill("new: $newer", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
+            listOf("yt-dlp" to "Videos from 1,000+ sites", "gallery-dl" to "Photos and whole profiles").forEach { (k, what) ->
+                val ver = st.installed[k].orEmpty().ifBlank { "installed" }
+                val newer = st.availableVersions?.get(k)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(k, fontWeight = FontWeight.SemiBold)
+                        Text("$ver  \u2022  $what", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (newer != null && newer != st.installed[k]) Pill("new: $newer", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+            Text("Python 3.12, ffmpeg and QuickJS run the video tools inside the app.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (st.installedBundle.isNotBlank()) Text("Engine set ${st.installedBundle}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
