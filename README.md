@@ -30,10 +30,17 @@
 
 <br>
 
-<img src="docs/screenshots/1-home.png" width="200" alt="Master DM home screen">&nbsp;
-<img src="docs/screenshots/2-engine-settings.png" width="200" alt="Engine settings: connections and pieces">&nbsp;
-<img src="docs/screenshots/3-settings.png" width="200" alt="Settings: the six engines and download rules">&nbsp;
-<img src="docs/screenshots/4-about.png" width="200" alt="About page">
+<img src="docs/screenshots/1-home.png" width="230" alt="Master DM home: social video and photo, website video finder, big file, torrent">&nbsp;
+<img src="docs/screenshots/2-social.png" width="230" alt="Social video and photo downloader: YouTube, Instagram, TikTok, best quality, audio only, photos">&nbsp;
+<img src="docs/screenshots/3-big-file.png" width="230" alt="Big file download with six engines: Hydra, aria2c, Wget2, Axel, lftp, curl">
+
+<sub><b>What do you want to download?</b> &nbsp;·&nbsp; <b>Videos from 1,000+ sites</b> &nbsp;·&nbsp; <b>Six download engines</b></sub>
+
+<img src="docs/screenshots/4-galaxy.png" width="230" alt="Galaxy theme with twinkling stars">&nbsp;
+<img src="docs/screenshots/5-themes.png" width="230" alt="Seven themes: Material You, Light, Dark, Pure black, Glass, Galaxy, Supernova">&nbsp;
+<img src="docs/screenshots/6-about.png" width="230" alt="About Master DM: 6 engines, 0 ads, 0 trackers">
+
+<sub><b>Galaxy theme</b> &nbsp;·&nbsp; <b>Seven themes</b> &nbsp;·&nbsp; <b>No ads, no trackers</b></sub>
 
 </div>
 
