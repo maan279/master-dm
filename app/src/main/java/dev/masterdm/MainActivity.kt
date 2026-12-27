@@ -1,5 +1,9 @@
 package dev.masterdm
 
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -118,25 +122,25 @@ fun App(shared: MutableState<String?>) {
             NavigationBar(containerColor = look.bar ?: androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer) {
                 NavigationBarItem(
                     selected = tab == 0, onClick = { if (tab == 0) homeMode = "HUB"; tab = 0 },
-                    icon = { Text("\u2B07", fontSize = 20.sp) }, label = { Text("Home") }
+                    icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Home, null) }, label = { Text("Home") }
                 )
                 NavigationBarItem(
                     selected = tab == 1, onClick = { tab = 1 },
                     icon = {
-                        BadgedBox(badge = { if (running > 0) Badge { Text("$running") } }) { Text("\u2630", fontSize = 20.sp) }
+                        BadgedBox(badge = { if (running > 0) Badge { Text("$running") } }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.List, null) }
                     },
                     label = { Text("Downloads") }
                 )
                 NavigationBarItem(
                     selected = tab == 2, onClick = { tab = 2 },
                     icon = {
-                        BadgedBox(badge = { if (upd.availableVersions != null) Badge() }) { Text("\u2699", fontSize = 20.sp) }
+                        BadgedBox(badge = { if (upd.availableVersions != null) Badge() }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Settings, null) }
                     },
                     label = { Text("Settings") }
                 )
                 NavigationBarItem(
                     selected = tab == 3, onClick = { tab = 3 },
-                    icon = { Text("\u2665", fontSize = 20.sp) }, label = { Text("About") }
+                    icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Info, null) }, label = { Text("About") }
                 )
             }
         }

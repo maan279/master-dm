@@ -1,5 +1,12 @@
 package dev.masterdm
 
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.clip
@@ -414,146 +421,179 @@ fun DownloadsScreen(jobs: List<DlJob>) {
         }
     }
     if (jobs.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No downloads yet.\nPaste a link on the Home tab.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("No downloads yet", style = MaterialTheme.typography.titleMedium)
+                Text("Paste or share a link on the Home tab.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         return
     }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(jobs, key = { it.id }) { JobCard(it, now) }
-        item {
-            if (jobs.any { it.status == JobStatus.DONE }) {
-                TextButton(onClick = { DownloadManager.clearFinished() }) { Text("Clear finished") }
+    val active = jobs.filter { it.status != JobStatus.DONE }
+    val done = jobs.filter { it.status == JobStatus.DONE }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (active.isNotEmpty()) {
+            item(key = "h-active") { ListHeader("In progress", active.size) }
+            items(active, key = { it.id }) { JobCard(it, now) }
+        }
+        if (done.isNotEmpty()) {
+            item(key = "h-done") {
+                ListHeader("Finished", done.size) {
+                    TextButton(onClick = { DownloadManager.clearFinished() }) { Text("Clear", fontSize = 13.sp) }
+                }
             }
+            items(done, key = { it.id }) { JobCard(it, now) }
         }
     }
 }
 
 @Composable
+private fun ListHeader(title: String, count: Int, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("  $count", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        action()
+    }
+}
+
+/** A compact, one-line-status row; tap to expand the details. */
+@Composable
 private fun JobCard(j: DlJob, now: Long) {
     val ctx = LocalContext.current
+    val look = LocalLook.current
+    var expanded by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val running = j.status == JobStatus.RUNNING
     val frac = if (j.percent >= 0) (j.percent / 100f).coerceIn(0f, 1f) else -1f
+    val cs = MaterialTheme.colorScheme
+    val accent = when (j.status) {
+        JobStatus.DONE -> Color(0xFF22C55E)
+        JobStatus.FAILED -> cs.error
+        JobStatus.PAUSED -> cs.tertiary
+        JobStatus.QUEUED -> cs.onSurfaceVariant
+        JobStatus.RUNNING -> cs.primary
+    }
+    val status = buildList {
+        when (j.status) {
+            JobStatus.RUNNING -> {
+                add(if (j.percent >= 0) "${j.percent}%" else "Downloading")
+                if (j.speed > 0) add(formatBytes(j.speed) + "/s")
+                if (j.eta.isNotBlank()) add(j.eta + " left")
+            }
+            JobStatus.DONE -> {
+                add("Done")
+                if (j.downloaded > 0 || j.total > 0) add(formatBytes(maxOf(j.downloaded, j.total)))
+            }
+            JobStatus.FAILED -> add("Failed")
+            JobStatus.PAUSED -> {
+                add("Paused")
+                if (j.percent >= 0) add("${j.percent}%")
+            }
+            JobStatus.QUEUED -> add("Waiting")
+        }
+        if (j.status != JobStatus.RUNNING || j.speed <= 0) add(j.opts.engineLabel)
+    }.joinToString("  \u00B7  ")
 
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            ProgressRing(frac, spinning = running)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(j.fileName, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(j.opts.engineLabel)
-                    val nm = NetMode.of(j.opts.netMode)
-                    if (nm != NetMode.SYSTEM) Pill(if (nm == NetMode.BOTH) "Wi‑Fi + Data" else nm.label)
-                    val (txt, bg, fg) = when (j.status) {
-                        JobStatus.DONE -> Triple("Done", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                        JobStatus.FAILED -> Triple("Failed", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        JobStatus.PAUSED -> Triple("Paused", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
-                        JobStatus.QUEUED -> Triple("Queued", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                        JobStatus.RUNNING -> Triple("Downloading", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = look.card ?: cs.surfaceContainerHigh,
+        border = look.border?.let { androidx.compose.foundation.BorderStroke(1.dp, it) },
+        onClick = { expanded = !expanded }
+    ) {
+        Column {
+            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FileBadge(j.fileName, accent)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(j.fileName, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(status, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        color = if (j.status == JobStatus.FAILED) cs.error else cs.onSurfaceVariant)
+                }
+                when (j.status) {
+                    JobStatus.RUNNING -> RoundAction("Pause", cs.secondaryContainer, cs.onSecondaryContainer, { PauseGlyph(it) }) { DownloadManager.pause(j.id) }
+                    JobStatus.DONE -> if (canOpen(j)) RoundAction("Open", cs.primaryContainer, cs.onPrimaryContainer,
+                        { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, null, tint = it) }) { openFile(ctx, j) }
+                    JobStatus.FAILED -> RoundAction("Retry", cs.errorContainer, cs.onErrorContainer,
+                        { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Refresh, null, tint = it) }) { DownloadManager.start(j.id) }
+                    else -> RoundAction(if (j.status == JobStatus.QUEUED) "Start now" else "Resume", cs.primaryContainer, cs.onPrimaryContainer,
+                        { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, null, tint = it) }) { DownloadManager.start(j.id) }
+                }
+                Box {
+                    androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = "More")
                     }
-                    Pill(txt, bg, fg)
-                }
-            }
-        }
-        if (running || j.percent >= 0) {
-            if (frac < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
-        }
-
-        // size / speed / time left / elapsed
-        val elapsed = if (running && j.startedAt > 0) formatDuration((now - j.startedAt) / 1000) else ""
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Stat("Size", if (j.downloaded > 0 || j.total > 0) formatBytes(j.downloaded) + if (j.total > 0) " / ${formatBytes(j.total)}" else "" else "-")
-            Stat("Speed", if (running && j.speed > 0) formatBytes(j.speed) + "/s" else "-")
-            Stat("Left", if (running && j.eta.isNotBlank()) j.eta else "-")
-            Stat("Elapsed", elapsed.ifEmpty { "-" })
-        }
-
-        if (running && j.lanes.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                j.lanes.forEach { l ->
-                    Column(
-                        Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp)).padding(10.dp)
-                    ) {
-                        Text(l.label + if (l.enabled) "" else " (paused)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${formatBytes(l.speed)}/s  •  ${l.active} conn", fontSize = 12.sp)
-                        Text("${formatBytes(l.bytes)} so far", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (j.status == JobStatus.DONE && canOpen(j)) DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; openFile(ctx, j) })
+                        if (j.status == JobStatus.DONE && canOpen(j)) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; shareFile(ctx, j) })
+                        DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copy(ctx, "link", j.opts.url, "Link copied") })
+                        DropdownMenuItem(text = { Text("Copy file path") }, onClick = { menu = false; copy(ctx, "path", j.outPath, "Path copied") })
+                        if (j.status == JobStatus.FAILED) {
+                            DropdownMenuItem(text = { Text("Copy error report") }, onClick = {
+                                menu = false
+                                copy(ctx, "Master DM report", Report.text(j), "Report copied. Links and logins are hidden.")
+                            })
+                            DropdownMenuItem(text = { Text("Report on GitHub") }, onClick = {
+                                menu = false
+                                if (!Report.openIssue(ctx, j)) copy(ctx, "Master DM report", Report.text(j), "Report copied.")
+                            })
+                        }
+                        DropdownMenuItem(text = { Text("Remove", color = cs.error) }, onClick = { menu = false; confirmDelete = true })
                     }
                 }
             }
-        }
-
-        if (j.message.isNotBlank()) {
-            if (j.status == JobStatus.FAILED) {
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("⚠", color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 16.sp)
-                    Text(j.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 4)
-                }
-            } else {
-                Text(j.message, fontSize = 12.sp, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (running || (j.status == JobStatus.PAUSED && frac >= 0)) {
+                val barMod = Modifier.fillMaxWidth().height(3.dp)
+                if (frac < 0) LinearProgressIndicator(barMod, color = accent, trackColor = cs.surfaceContainerHighest)
+                else LinearProgressIndicator(progress = { frac }, modifier = barMod, color = accent, trackColor = cs.surfaceContainerHighest)
             }
-        }
-
-        // One main action on the left; everything else is in "Details" and the ⋮ menu, so the row never overflows.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            when (j.status) {
-                JobStatus.RUNNING -> FilledTonalButton(onClick = { DownloadManager.pause(j.id) }) { Text("⏸  Pause", maxLines = 1) }
-                JobStatus.DONE -> {}
-                JobStatus.FAILED -> Button(onClick = { DownloadManager.start(j.id) }) { Text("↻  Retry", maxLines = 1) }
-                JobStatus.QUEUED -> Button(onClick = { DownloadManager.start(j.id) }) { Text("▶  Start now", maxLines = 1) }
-                else -> Button(onClick = { DownloadManager.start(j.id) }) { Text("▶  Resume", maxLines = 1) }
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showLog = !showLog }) { Text(if (showLog) "Hide details" else "Details", maxLines = 1) }
-            Box {
-                TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Copy path") }, onClick = {
-                        menu = false
-                        copy(ctx, "path", j.outPath, "Path copied")
-                    })
-                    if (j.status == JobStatus.FAILED) {
-                        DropdownMenuItem(text = { Text("Copy error report") }, onClick = {
-                            menu = false
-                            copy(ctx, "Master DM report", Report.text(j), "Report copied. Links and logins are hidden.")
-                        })
-                        DropdownMenuItem(text = { Text("Report on GitHub") }, onClick = {
-                            menu = false
-                            if (!Report.openIssue(ctx, j)) copy(ctx, "Master DM report", Report.text(j), "No GitHub page set. Report copied instead.")
-                        })
+            if (expanded) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (j.status == JobStatus.FAILED && j.message.isNotBlank()) {
+                        Text(j.message, fontSize = 13.sp, color = cs.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth().background(cs.errorContainer, RoundedCornerShape(12.dp)).padding(10.dp))
+                    } else if (j.message.isNotBlank()) {
+                        Text(j.message, fontSize = 12.sp, color = cs.onSurfaceVariant)
                     }
-                    DropdownMenuItem(
-                        text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
-                        onClick = { menu = false; confirmDelete = true }
-                    )
-                }
-            }
-        }
-        if (showLog) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Technical details", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                SelectionContainer {
-                    Text(
-                        (listOf("$ " + j.command) + j.log.takeLast(60)).joinToString("\n"),
-                        fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp
-                    )
-                }
-                if (j.status == JobStatus.FAILED) {
-                    OutlinedButton(onClick = { copy(ctx, "Master DM report", Report.text(j), "Report copied. Links and logins are hidden.") }) {
-                        Text("Copy error report")
+                    val elapsed = if (running && j.startedAt > 0) formatDuration((now - j.startedAt) / 1000) else ""
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Stat("Size", if (j.downloaded > 0 || j.total > 0) formatBytes(j.downloaded) + if (j.total > 0) " / ${formatBytes(j.total)}" else "" else "-")
+                        Stat("Speed", if (running && j.speed > 0) formatBytes(j.speed) + "/s" else "-")
+                        Stat("Left", if (running && j.eta.isNotBlank()) j.eta else "-")
+                        Stat("Time", elapsed.ifEmpty { "-" })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill(j.opts.engineLabel)
+                        val nm = NetMode.of(j.opts.netMode)
+                        if (nm != NetMode.SYSTEM) Pill(if (nm == NetMode.BOTH) "Wi\u2011Fi + Data" else nm.label)
+                    }
+                    if (running && j.lanes.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            j.lanes.forEach { l ->
+                                Column(Modifier.weight(1f).background(cs.surfaceContainerHighest, RoundedCornerShape(12.dp)).padding(8.dp)) {
+                                    Text(l.label + if (l.enabled) "" else " (paused)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${formatBytes(l.speed)}/s \u00B7 ${l.active} conn", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    Text(j.outPath, fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 2)
+                    TextButton(onClick = { showLog = !showLog }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (showLog) "Hide technical log" else "Show technical log", fontSize = 13.sp)
+                    }
+                    if (showLog) {
+                        SelectionContainer {
+                            Text(
+                                (listOf("$ " + j.command) + j.log.takeLast(60)).joinToString("\n"),
+                                fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp,
+                                modifier = Modifier.fillMaxWidth().background(cs.surfaceContainerHighest, RoundedCornerShape(12.dp)).padding(10.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -577,6 +617,60 @@ private fun JobCard(j: DlJob, now: Long) {
             }
         )
     }
+}
+
+/** A small rounded square with the file type (MP4, ZIP, APK...) tinted by status. */
+@Composable
+private fun FileBadge(name: String, tint: Color) {
+    val ext = name.substringAfterLast('.', "").take(4).uppercase().ifBlank { "FILE" }
+    Box(
+        Modifier.size(40.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center
+    ) { Text(ext, fontSize = if (ext.length > 3) 10.sp else 11.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1) }
+}
+
+@Composable
+private fun RoundAction(label: String, bg: Color, fg: Color, icon: @Composable (Color) -> Unit, onClick: () -> Unit) {
+    androidx.compose.material3.FilledTonalIconButton(
+        onClick = onClick, modifier = Modifier.size(40.dp),
+        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(containerColor = bg, contentColor = fg)
+    ) {
+        Box(Modifier.semantics { contentDescription = label }) { icon(fg) }
+    }
+}
+
+@Composable
+private fun PauseGlyph(c: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(width = 4.dp, height = 14.dp).background(c, RoundedCornerShape(1.dp)))
+        Box(Modifier.size(width = 4.dp, height = 14.dp).background(c, RoundedCornerShape(1.dp)))
+    }
+}
+
+private fun canOpen(j: DlJob): Boolean = java.io.File(j.outPath).isFile
+
+private fun fileUri(ctx: Context, j: DlJob): android.net.Uri =
+    androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(j.outPath))
+
+private fun mimeOf(path: String): String =
+    android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substringAfterLast('.', "").lowercase()) ?: "*/*"
+
+private fun openFile(ctx: Context, j: DlJob) {
+    runCatching {
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(fileUri(ctx, j), mimeOf(j.outPath))
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(android.content.Intent.createChooser(i, "Open with").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { Toast.makeText(ctx, "No app can open this file", Toast.LENGTH_SHORT).show() }
+}
+
+private fun shareFile(ctx: Context, j: DlJob) {
+    runCatching {
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType(mimeOf(j.outPath))
+            .putExtra(android.content.Intent.EXTRA_STREAM, fileUri(ctx, j))
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ctx.startActivity(android.content.Intent.createChooser(i, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { Toast.makeText(ctx, "Could not share this file", Toast.LENGTH_SHORT).show() }
 }
 
 private fun copy(ctx: Context, label: String, text: String, toast: String) {

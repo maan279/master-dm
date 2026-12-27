@@ -90,7 +90,9 @@ internal fun sendToAdm(ctx: Context, url: String) {
 
 @Composable
 internal fun <T> ChipRow(options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Wraps onto more lines instead of hiding options off the edge of the screen.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (label, v) ->
             FilterChip(selected = selected == v, onClick = { onSelect(v) }, label = { Text(label) })
         }

@@ -65,6 +65,10 @@ internal fun browserUserAgent(ctx: android.content.Context): String =
  */
 internal fun prepareWebView(w: WebView) {
     val ctx = w.context
+    // Fill the space Compose gives it. The default (wrap-content height) makes the page see a
+    // 0px-tall screen: CSS 100vh/100% become 0 and sites like Instagram render completely blank.
+    w.layoutParams = android.view.ViewGroup.LayoutParams(
+        android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
     w.settings.userAgentString = browserUserAgent(ctx)
     runCatching {
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
