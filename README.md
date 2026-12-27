@@ -4,11 +4,13 @@
 
 # Master DM
 
-**A fast, free and open-source download manager for Android.**<br>
-Six powerful download engines in one calm, modern app.
+### The free, open-source download manager & video downloader for Android
+
+**Six download engines · YouTube, Instagram, TikTok & 1,000+ sites · whole Instagram profiles in one ZIP · torrents · no ads**
 
 [![Latest release](https://img.shields.io/github/v/release/maan279/master-dm?style=for-the-badge&label=release&color=4F5BD5)](https://github.com/maan279/master-dm/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/maan279/master-dm/total?style=for-the-badge&color=9A3FA8)](https://github.com/maan279/master-dm/releases)
+[![Stars](https://img.shields.io/github/stars/maan279/master-dm?style=for-the-badge&color=E3A21A)](https://github.com/maan279/master-dm/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2E7D32?style=for-the-badge)](LICENSE)
 [![Android 9+](https://img.shields.io/badge/Android-9%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#-install)
 
@@ -16,31 +18,37 @@ Six powerful download engines in one calm, modern app.
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 ![Material 3](https://img.shields.io/badge/Material%203-757575?style=flat-square&logo=materialdesign&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust%20(Hydra)-000000?style=flat-square&logo=rust&logoColor=white)
+![Python](https://img.shields.io/badge/Python%20(yt--dlp%20·%20gallery--dl)-3776AB?style=flat-square&logo=python&logoColor=white)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?style=flat-square&logo=ffmpeg&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/built%20with-GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
 ![No ads](https://img.shields.io/badge/ads-none-success?style=flat-square)
 ![No trackers](https://img.shields.io/badge/trackers-none-success?style=flat-square)
 
-### [⬇️ Download the latest APK](https://github.com/maan279/master-dm/releases/latest) &nbsp;·&nbsp; [🌐 Website](https://maan279.github.io/master-dm/)
+## [⬇️ Download Master DM 3.0 (APK)](https://github.com/maan279/master-dm/releases/latest)
+
+[🌐 Website](https://maan279.github.io/master-dm/) &nbsp;·&nbsp; [📖 Help & FAQ](#-help--faq) &nbsp;·&nbsp; [🐞 Report a problem](https://github.com/maan279/master-dm/issues/new)
 
 <br>
 
-<img src="docs/screenshots/1-home.png" width="200" alt="Home: paste a link and pick an engine">&nbsp;
+<img src="docs/screenshots/1-home.png" width="200" alt="Master DM home screen">&nbsp;
 <img src="docs/screenshots/2-engine-settings.png" width="200" alt="Engine settings: connections and pieces">&nbsp;
 <img src="docs/screenshots/3-settings.png" width="200" alt="Settings: the six engines and download rules">&nbsp;
 <img src="docs/screenshots/4-about.png" width="200" alt="About page">
-
-<sub><b>Home</b> · <b>Engine settings</b> · <b>Settings</b> · <b>About</b></sub>
 
 </div>
 
 ---
 
+> **One app instead of five.** Master DM is a download accelerator (like ADM, 1DM or IDM), a video downloader (like Seal, YTDLnis or Snaptube), an Instagram profile downloader and a torrent client, all in one free, open-source app with **no ads, no trackers and no account**.
+
 ## 📑 Contents
 
-- [Why Master DM](#-why-master-dm)
+- [What's new in 3.0](#-whats-new-in-30)
 - [Features](#-features)
 - [Install](#-install)
 - [Quick start](#-quick-start)
+- [Videos, photos & whole profiles](#-videos-photos--whole-profiles)
+- [Find videos on any website](#-find-videos-on-any-website)
 - [The six engines](#-the-six-engines)
 - [Wi‑Fi + mobile data together](#-wifi--mobile-data-together)
 - [Help & FAQ](#-help--faq)
@@ -48,53 +56,87 @@ Six powerful download engines in one calm, modern app.
 - [Privacy & security](#-privacy--security)
 - [How it works](#-how-it-works)
 - [Tech stack](#-tech-stack)
-- [Build it yourself](#-build-it-yourself)
+- [Looking for an alternative to…](#-looking-for-an-alternative-to)
 - [Credits & licence](#-credits--licence)
 
 ---
 
-## 💡 Why Master DM
+## 🆕 What's new in 3.0
 
-Browsers download big files over a single connection and give up easily. Master DM hands your link to a real download engine (the same tools power users run on Linux) that splits the file into pieces, pulls them in parallel, retries when the network hiccups, and resumes where it stopped.
-
-You get the power of **Hydra, aria2, Wget2, Axel, lftp and curl** without a terminal, without root and without Termux: paste a link, tap **Start**, and get on with your day.
+- 🎬 **Video & audio downloads from 1,000+ sites**: YouTube, Instagram, TikTok, Facebook, X (Twitter), Reddit, Vimeo and many more, up to **4K**, as MP4 or MP3, without watermarks where the site offers a clean file.
+- 👤 **Whole Instagram profiles**: posts *and* reels in the highest quality, packed into **one ZIP**, or pick single posts from a **thumbnail preview grid**.
+- 🔍 **Website video finder**: open any page, press play, and Master DM lists the videos it finds, even when there is no download button.
+- ⚡ **aria2c boost for videos**: 16 connections per file, with FFmpeg joining video and audio.
+- 🗓️ **Schedule downloads** for later (for example at night), and they still start after a restart.
+- 🔎 **Search & history** for everything you downloaded.
+- 🧩 **Home-screen widget** with live speed and *Paste & download*.
+- 🎨 **Seven themes**: Material You, Light, Dark, Pure black, Glass, Galaxy and Supernova.
 
 ## ✨ Features
 
 | | |
 |---|---|
 | 🚀 **Six engines** | Hydra, aria2c, Wget2, Axel, lftp and curl, each with only the settings it really has. |
-| ⚡ **Many connections** | Up to 16-64 parallel connections per file, depending on the engine. A **Max speed** button sets the fastest values. |
+| ⚡ **Many connections** | Up to 16-64 parallel connections per file. A **Max speed** button sets the fastest values. |
+| 🎬 **Video downloader** | YouTube, Instagram, TikTok, Facebook, X, Reddit, Vimeo, Twitch, SoundCloud and 1,000+ sites via **yt-dlp**. Best quality, 4K, MP4, MP3/M4A, subtitles, playlists. |
+| 👤 **Profile downloader** | Every photo, video and reel of an Instagram profile (and galleries from Pinterest, Imgur, Flickr, Tumblr...) via **gallery-dl**, optionally as one ZIP. |
+| 🖼️ **Preview & pick** | See a profile's posts as thumbnails and download only the ones you choose. |
+| 🔍 **Video finder** | Finds videos playing on any web page, like a browser extension. |
+| 🔐 **Optional logins** | Log in on the site's own page for private or login-only content. Master DM never sees your password, and the session stays on your phone. |
 | 📶 **Wi‑Fi + mobile data** | Use both networks for one download, with an optional mobile data cap. |
 | ⏯️ **Pause, resume, retry** | Pause stops the engine; Resume and Retry continue the partial file. |
 | 🧲 **Torrents & magnets** | Through aria2. Sharing stops as soon as your download is complete. |
-| 📊 **Live progress** | Ring and bar, size, speed, time left, elapsed, a speed graph, and per-network speed. |
-| 🗂️ **Queue & rules** | Choose how many run at once. Optional *only on Wi‑Fi* and *only while charging*. |
-| 🔗 **Open from anywhere** | Share a link from your browser, or tap a link to an `.apk`, `.zip`, `.iso`, `.mkv`, magnet... and pick Master DM. |
-| ✅ **Checksums & APK check** | Verify an MD5, SHA-1 or SHA-256 checksum after download. A downloaded `.apk` shows who signed it. |
+| 🗓️ **Scheduler** | Start any download at a chosen time. |
+| 🔎 **Search & history** | Find any download by name, site or link; finished downloads stay searchable. |
+| 🧩 **Widget** | Active downloads and speed on your home screen, plus *Paste & download*. |
+| 🔗 **Open from anywhere** | Share a link, select a link in any app's text menu, or use Firefox's external download manager option. |
+| ✅ **Checksums & APK check** | Verify MD5, SHA-1 or SHA-256. A downloaded `.apk` shows who signed it. |
 | 🩺 **Clear errors** | A failed download says in one sentence what went wrong, with a one-tap report. |
-| 🔄 **Engine auto-update** | Fresh, signed engines every week, with **Roll back** if you need it. |
-| 🎨 **Modern look** | Material 3, your wallpaper colours on Android 12+, light and dark. |
+| 🔄 **Signed auto-updates** | Engines, yt-dlp and gallery-dl update weekly with official signatures, with **Roll back**. |
+| 🎨 **Themes** | Material You, Light, Dark, Pure black, Glass, Galaxy, Supernova. |
 
 ## 📥 Install
 
-1. Open the **[latest release](https://github.com/maan279/master-dm/releases/latest)** and download **`MasterDM.apk`**.
+1. Open the **[latest release](https://github.com/maan279/master-dm/releases/latest)** and download **`MasterDM.apk`** (about 90 MB: everything, including Python, yt-dlp and FFmpeg, is inside).
 2. Open it from your **Files** app → **Install**. If Android asks, allow *Install unknown apps* for the Files app.
 3. Android may warn that the app was *built for an older version of Android*. That is expected ([why?](#why-does-android-say-the-app-is-built-for-an-older-version)). Tap **Install anyway**.
 4. Open the **About** tab: it should say **✓ Official build**.
 
-> **Requirements:** Android 9 or newer on a 64-bit ARM phone (`arm64-v8a`), which covers almost every phone from the last several years.
+> **Requirements:** Android 9 or newer on a 64-bit ARM phone (`arm64-v8a`), which covers almost every phone from the last several years. No root, no Termux.
 
-**Updating:** install the new APK over the old one. Your downloads list and settings are kept.
+**Updating:** install the new APK over the old one. Your downloads, settings and logins are kept.
 
 ## 🏁 Quick start
 
-1. **Paste a link** on the Home tab (or share it to Master DM from your browser).
-2. **Pick an engine.** Not sure? Start with **Hydra** or **aria2c**.
-3. Optional: folder, file name, connections, speed limit, network.
-4. Tap **Start download** and watch it in the **Downloads** tab.
+The Home tab asks what you want to download:
 
-**More options** has retries, timeouts, headers, cookies, login, proxy, checksum, extra engine arguments, and shows the exact command that will run.
+| Tile | Use it for |
+|---|---|
+| 🎬 **Social video & photo** | A YouTube, Instagram, TikTok, Facebook, X... link: a video, a post, or a whole profile. |
+| 🔍 **Find videos on a website** | A page that plays a video but has no download button. |
+| ⚡ **Big file (six engines)** | Direct links: ISOs, APKs, ZIPs, games, backups. |
+| 🧲 **Torrent** | Magnet links and `.torrent` files. |
+
+Copied a link? A **Download this?** card appears at the top, and shared links open the right screen by themselves.
+
+## 🎬 Videos, photos & whole profiles
+
+1. Paste a link in **Social video & photo**. Master DM shows a preview (thumbnail, title, length, best quality).
+2. Choose **Video** (Best, 4K, 1080p... or *Most compatible*), **Audio only** (MP3 or M4A) or **Photos & all media**.
+3. For a **profile**, the posts load as a **grid of thumbnails**: tap the ones you want, or press **Download everything** (posts + reels, optionally as one ZIP).
+4. Leave **Boost with aria2c** on for 16 connections per file.
+
+**Instagram tips**
+
+- Instagram shows whole profiles only to logged-in users, even public ones. Log in once under **Settings → Accounts** (you type your password on Instagram's own page). Single public posts and reels often work without logging in.
+- **Pace** sets the wait between Instagram pages: *Careful* (6-12 s), *Normal* (3-6 s) or *Fast* (1-2 s). Fast is quickest but Instagram may block your account for a while if you download a lot.
+- Photos come in the largest size Instagram keeps (up to 1440 px wide).
+
+> Only download what you have the right to save. Copy-protected (DRM) streams such as Netflix or Disney+ can't be downloaded.
+
+## 🔍 Find videos on any website
+
+Open **Find videos on a website**, enter the page address and press play on the video. The bar shows **N found**; pick one and Master DM downloads it (streams through yt-dlp, plain files through aria2c with 16 connections).
 
 ## 🧰 The six engines
 
@@ -135,6 +177,30 @@ Shared by all: speed limit, IPv4 only, user agent, referer, cookie, proxy, ignor
 - If one network drops, its connections fail and the other network carries on.
 
 ## ❓ Help & FAQ
+
+<details>
+<summary><b>Instagram says I need to log in, but online tools work without it</b></summary>
+
+Instagram only shows whole profiles to logged-in users, even public ones. Online tools work without *your* login because they run on servers with their own Instagram accounts. Log in once under **Settings → Accounts**: you type your password on Instagram's own page, Master DM never sees it, and only the session stays on your phone.
+</details>
+
+<details>
+<summary><b>Why does a whole profile take a while?</b></summary>
+
+Instagram blocks accounts that load pages too fast, so Master DM waits a few seconds between pages (see **Pace**). The photos and videos themselves download at full speed, videos with aria2c on 16 connections.
+</details>
+
+<details>
+<summary><b>Can it download Netflix, Disney+ or other paid streaming?</b></summary>
+
+No. Those streams are copy-protected (DRM). Master DM downloads what the site actually serves, and only content you have the right to save.
+</details>
+
+<details>
+<summary><b>A site stopped working</b></summary>
+
+Sites change often. yt-dlp and gallery-dl update automatically with the weekly signed engine bundle (**Settings → Engine updates → Check now**). If it still fails, use **Report on GitHub** on the failed download.
+</details>
 
 <details>
 <summary><b>Why isn't it faster than my browser?</b></summary>
@@ -206,7 +272,7 @@ Ideas and other problems are welcome too: **[open an issue](https://github.com/m
 
 ## 🔒 Privacy & security
 
-- **No ads, no analytics, no accounts, no tracking.** The app talks only to the sites you download from and, for engine updates, to GitHub.
+- **No ads, no analytics, no tracking, and no Master DM account.** The app talks only to the sites you download from and, for engine updates, to GitHub. Optional site logins (like Instagram) stay only on your phone.
 - **Official builds are signed** with a private key that exists only in GitHub's encrypted secrets and an offline backup. The app and this repository contain only the public parts.
 - **Every release lists the signing fingerprint**, and the About tab shows the fingerprint of the copy on your phone. If they differ, it is not an official build.
 - **Engine updates are signed too.** The app installs one only with a valid official signature, a matching SHA-256 and a passing start-up test, and keeps the previous set for Roll back.
@@ -243,18 +309,37 @@ flowchart LR
 |---|---|
 | App | **Kotlin**, **Jetpack Compose**, **Material 3**, Kotlin coroutines |
 | Engines | **Rust** (Hydra, cross-compiled with `cargo-ndk`), **C/C++** (aria2, Wget2, Axel, lftp, curl via Termux) |
+| Video & photo | **Python** with **yt-dlp** and **gallery-dl**, **FFmpeg**, **QuickJS** (bundled via youtubedl-android) |
 | Build & release | **Gradle**, **GitHub Actions**, **Python** (engine packaging), **Bash** (key setup) |
 | Security | APK signing with a private key held only in GitHub secrets, ECDSA-signed engine bundles (SHA-256), Android Keystore encryption |
 
+
+## 🔎 Looking for an alternative to…
+
+Master DM is a free, open-source, ad-free alternative to:
+
+- **Download managers:** ADM (Advanced Download Manager), 1DM / 1DM+, IDM+, FDM (Free Download Manager), Loader Droid
+- **Video downloaders:** Snaptube, VidMate, TubeMate, Seal, YTDLnis, NewPipe's download feature
+- **Instagram & social downloaders:** "Instagram profile downloader", "story saver", "reels downloader", TikTok downloader without watermark apps
+- **Torrent clients** for one-off downloads: LibreTorrent, Flud, uTorrent
+
+If you searched for *android download manager*, *download accelerator for Android*, *aria2 for Android*, *yt-dlp Android app*, *YouTube downloader*, *Instagram profile downloader* or *download whole Instagram profile as ZIP*, you're in the right place.
 
 ## 🙏 Credits & licence
 
 Master DM is made with ♥ by **[MaaNn](https://github.com/maan279)** and released under the **[GPL-3.0](LICENSE)** licence.
 
-All credit for the engines goes to their authors: [Hydra](https://github.com/ja7ad/hydra), [aria2](https://github.com/aria2/aria2), [Wget2](https://gitlab.com/gnuwget/wget2), [Axel](https://github.com/axel-download-accelerator/axel), [lftp](https://github.com/lavv17/lftp) and [curl](https://github.com/curl/curl). Android builds of the C engines come from [Termux](https://github.com/termux/termux-packages). See [NOTICE.md](NOTICE.md) for licences.
+All credit for the tools inside goes to their authors:
+
+- **Download engines:** [Hydra](https://github.com/ja7ad/hydra), [aria2](https://github.com/aria2/aria2), [Wget2](https://gitlab.com/gnuwget/wget2), [Axel](https://github.com/axel-download-accelerator/axel), [lftp](https://github.com/lavv17/lftp), [curl](https://github.com/curl/curl). Android builds of the C engines come from [Termux](https://github.com/termux/termux-packages).
+- **Video & photo tools:** [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl), [FFmpeg](https://ffmpeg.org), [Python](https://www.python.org) and [QuickJS](https://bellard.org/quickjs/), packaged for Android by [youtubedl-android](https://github.com/yausername/youtubedl-android).
+
+See [NOTICE.md](NOTICE.md) for licences.
 
 <div align="center">
 
-If Master DM saves you time, a ⭐ on this repository helps other people find it.
+### ⭐ If Master DM saves you time, star this repository: it helps other people find it.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=maan279/master-dm&type=Date)](https://star-history.com/#maan279/master-dm&Date)
 
 </div>

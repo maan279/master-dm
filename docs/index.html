@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Master DM: fast, free download manager for Android with aria2, curl, Wget2 and more</title>
-<meta name="description" content="Master DM is a free, open-source download manager for Android. Six engines (Hydra, aria2c, Wget2, Axel, lftp, curl), many parallel connections, Wi-Fi + mobile data together, torrents and magnet links. No ads, no trackers.">
-<meta name="keywords" content="android download manager, open source download manager, aria2 android, download accelerator, torrent downloader android, ADM alternative, 1DM alternative, IDM for android, wget android, curl android">
+<title>Master DM: free download manager &amp; video downloader for Android (YouTube, Instagram, aria2, torrents)</title>
+<meta name="description" content="Master DM is a free, open-source download manager and video downloader for Android. Download YouTube, Instagram, TikTok and 1,000+ sites up to 4K, whole Instagram profiles as a ZIP, torrents and big files with six engines (aria2c, Hydra, Wget2, Axel, lftp, curl). No ads, no trackers.">
+<meta name="keywords" content="android download manager, video downloader android, youtube downloader android, instagram profile downloader, download whole instagram profile zip, instagram reels downloader, tiktok downloader no watermark, yt-dlp android app, gallery-dl android, open source download manager, aria2 android, download accelerator, torrent downloader android, ADM alternative, 1DM alternative, IDM for android, Snaptube alternative, VidMate alternative, Seal alternative">
 <link rel="canonical" href="https://maan279.github.io/master-dm/">
 <meta name="theme-color" content="#16133F">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Master DM">
 <meta property="og:title" content="Master DM: six download engines in one Android app">
-<meta property="og:description" content="Free and open-source download manager for Android. Hydra, aria2c, Wget2, Axel, lftp and curl, many connections at once, Wi-Fi + mobile data together. No ads, no trackers.">
+<meta property="og:description" content="Free and open-source download manager &amp; video downloader for Android: YouTube, Instagram (whole profiles as a ZIP), TikTok and 1,000+ sites, six download engines, torrents. No ads, no trackers.">
 <meta property="og:url" content="https://maan279.github.io/master-dm/">
 <meta property="og:image" content="https://maan279.github.io/master-dm/social-preview.png">
 <meta property="og:image:width" content="1280">
@@ -27,11 +27,12 @@
   "@type": "SoftwareApplication",
   "name": "Master DM",
   "alternateName": "Master Download Manager",
-  "description": "Free, open-source download manager for Android with six download engines (Hydra, aria2c, Wget2, Axel, lftp, curl), many parallel connections, Wi-Fi and mobile data together, torrents and magnet links. No ads, no trackers.",
+  "description": "Free, open-source download manager and video downloader for Android: videos and photos from YouTube, Instagram, TikTok, Facebook, X and 1,000+ sites up to 4K, whole Instagram profiles as a ZIP, a website video finder, six download engines (Hydra, aria2c, Wget2, Axel, lftp, curl), torrents, scheduling and a home-screen widget. No ads, no trackers.",
+  "featureList": ["Video downloader for 1,000+ sites (yt-dlp)", "Instagram profile, posts and reels downloader (gallery-dl)", "Website video finder", "Six download engines with many parallel connections", "Wi-Fi and mobile data together", "Torrents and magnet links", "Scheduled downloads", "Search and history", "Home-screen widget", "Seven themes"],
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "Download manager",
   "operatingSystem": "Android 9 or newer (arm64)",
-  "softwareVersion": "2.0.7",
+  "softwareVersion": "3.0",
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -53,9 +54,11 @@
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "Is Master DM free?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Master DM is free and open source under the GPL-3.0 licence, with no ads, no trackers and no accounts." } },
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Master DM is free and open source under the GPL-3.0 licence, with no ads, no trackers and no sign-up." } },
     { "@type": "Question", "name": "Which download engines does Master DM include?",
       "acceptedAnswer": { "@type": "Answer", "text": "Six: Hydra, aria2c, Wget2, Axel, lftp and curl. You pick one per download." } },
+    { "@type": "Question", "name": "Can Master DM download YouTube and Instagram videos?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. Master DM downloads videos, audio and photos from YouTube, Instagram, TikTok, Facebook, X, Reddit, Vimeo and 1,000+ other sites with yt-dlp, up to 4K. It can also download a whole Instagram profile (posts and reels) into one ZIP file." } },
     { "@type": "Question", "name": "Can Master DM download torrents and magnet links?",
       "acceptedAnswer": { "@type": "Answer", "text": "Yes, through the aria2c engine. It stops sharing as soon as your download is complete." } },
     { "@type": "Question", "name": "Do I need root or Termux?",
@@ -207,7 +210,7 @@
         <a class="cta-main" href="https://github.com/maan279/master-dm/releases/latest">Download the APK</a>
         <a class="cta-side" href="https://github.com/maan279/master-dm">Source code on GitHub</a>
       </div>
-      <p class="fine">Version 2.0.7 for Android 9 and newer, 64-bit phones. About 49 MB.</p>
+      <p class="fine">Version 3.0 for Android 9 and newer, 64-bit phones. About 90 MB, everything included.</p>
     </div>
     <div class="phone"><img src="screenshots/4-about.png" width="540" height="1140" alt="Master DM About screen showing the app icon, 6 engines, 0 ads and 0 trackers"></div>
   </div>
@@ -247,6 +250,10 @@
       <h2 id="does">What it does</h2>
       <p class="intro">Everything a serious downloader needs, without a terminal, root or Termux.</p>
       <dl class="features">
+        <div><dt>Videos from 1,000+ sites</dt><dd>YouTube, Instagram, TikTok, Facebook, X, Reddit, Vimeo and more, up to 4K, as MP4 or MP3, with subtitles and playlists.</dd></div>
+        <div><dt>Whole Instagram profiles</dt><dd>Posts and reels in the highest quality, in one ZIP, or pick single posts from a thumbnail grid.</dd></div>
+        <div><dt>Find videos on any website</dt><dd>Open a page, press play, and pick from the videos Master DM finds, even without a download button.</dd></div>
+        <div><dt>Schedule, search and widget</dt><dd>Start downloads later, search everything you downloaded, and see live speed on your home screen.</dd></div>
         <div><dt>Many connections per file</dt><dd>Up to 16 to 64 parallel connections depending on the engine, and a Max speed button that sets the fastest values.</dd></div>
         <div><dt>Wi-Fi and mobile data together</dt><dd>Spread one download over both networks, with an optional cap on mobile data.</dd></div>
         <div><dt>Pause, resume and retry</dt><dd>Pause stops the engine. Resume and Retry continue the partial file where it stopped.</dd></div>
@@ -275,7 +282,8 @@
   <section aria-labelledby="faq">
     <div class="wrap faq">
       <h2 id="faq">Questions</h2>
-      <details><summary>Is it really free?</summary><p>Yes. Master DM is open source under the GPL-3.0 licence. There are no ads, no trackers, no accounts and no paid version.</p></details>
+      <details><summary>Is it really free?</summary><p>Yes. Master DM is open source under the GPL-3.0 licence. There are no ads, no trackers, no sign-up and no paid version.</p></details>
+      <details><summary>Can it download YouTube and Instagram videos?</summary><p>Yes. Master DM downloads videos, audio and photos from YouTube, Instagram, TikTok, Facebook, X, Reddit, Vimeo and 1,000+ other sites, up to 4K. It can also download a whole Instagram profile (posts and reels) into one ZIP file. Instagram shows whole profiles only to logged-in users, so you log in once on Instagram's own page; Master DM never sees your password.</p></details>
       <details><summary>Will it make my downloads faster?</summary><p>When a server limits the speed of each connection, many connections at once help a lot. When your line or the route to a far-away server is the slow part, every app tops out at about the same speed. Wi-Fi and mobile data together can add a second line.</p></details>
       <details><summary>Why does Android say it is built for an older version?</summary><p>Master DM runs real download programs inside the app, and Android only allows that for apps that target Android 9. Everything else works on current Android. This is also why it is on GitHub rather than the Play Store.</p></details>
       <details><summary>Do I need root or Termux?</summary><p>No. The engines and everything they need are inside the app.</p></details>
