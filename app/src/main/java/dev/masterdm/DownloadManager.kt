@@ -37,6 +37,10 @@ object DownloadManager {
     private val galleryCount = ConcurrentHashMap<Long, Int>()
     @Volatile private var inited = false
 
+    /** Finished downloads moved out of the list by "Clear": kept (encrypted) so they stay searchable. */
+    private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
+    val history: StateFlow<List<HistoryItem>> = _history.asStateFlow()
+
     /** Total speed of all running downloads, one sample per second (newest last), for the speed graph. */
     private val _speedHistory = MutableStateFlow<List<Long>>(List(60) { 0L })
     val speedHistory: StateFlow<List<Long>> = _speedHistory.asStateFlow()
@@ -53,6 +57,12 @@ object DownloadManager {
         }
         scope.launch {
             while (true) {
+                delay(2000)
+                runCatching { Widget.refresh(app, _jobs.value) }
+            }
+        }
+        scope.launch {
+            while (true) {
                 delay(1000)
                 val sum = _jobs.value.filter { it.status == JobStatus.RUNNING }.sumOf { it.speed }
                 _speedHistory.update { (it + sum).takeLast(60) }
@@ -63,13 +73,35 @@ object DownloadManager {
             val raw = f.readText()
             val text = if (raw.trimStart().startsWith("[")) raw else SecureStore.decrypt(raw.trim())
             _jobs.value = jobsFromJson(text).map {
-                if (it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED)
+                if (it.status == JobStatus.QUEUED && it.startAt > 0) it // scheduled: keep waiting for its time
+                else if (it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED)
                     it.copy(status = JobStatus.PAUSED, speed = 0, message = "Interrupted - press Resume")
                 else it
             }
         }
         pruneRawLogs()
+        runCatching {
+            val h = File(app.filesDir, "history.json")
+            if (h.exists()) {
+                val raw = h.readText()
+                val text = if (raw.trimStart().startsWith("[")) raw else SecureStore.decrypt(raw.trim())
+                _history.value = HistoryItem.listFromJson(text)
+            }
+        }
+        Schedule.arm(app, _jobs.value)
     }
+
+    private fun saveHistory() {
+        runCatching {
+            val json = HistoryItem.listToJson(_history.value)
+            val enc = runCatching { SecureStore.encrypt(json) }.getOrDefault("")
+            File(app.filesDir, "history.json").writeText(enc.ifEmpty { json })
+        }
+    }
+
+    fun clearHistory() { _history.value = emptyList(); saveHistory() }
+
+    fun forgetHistory(item: HistoryItem) { _history.update { l -> l.filter { it != item } }; saveHistory() }
 
     /** Full engine logs are only kept for downloads still in the list. */
     private fun pruneRawLogs() {
@@ -83,7 +115,13 @@ object DownloadManager {
     private fun schedule() {
         val max = AppSettings.maxParallel(app)
         var free = max - _jobs.value.count { it.status == JobStatus.RUNNING }
+        val now = System.currentTimeMillis()
         for (j in _jobs.value.filter { it.status == JobStatus.QUEUED }.sortedBy { it.id }) {
+            if (j.startAt > now) {
+                val msg = "Starts " + Schedule.label(j.startAt)
+                if (j.message != msg) update(j.id, persist = false) { it.copy(message = msg) }
+                continue
+            }
             if (free <= 0) {
                 if (j.message != "Waiting for a free slot") update(j.id, persist = false) { it.copy(message = "Waiting for a free slot") }
                 continue
@@ -110,16 +148,39 @@ object DownloadManager {
     private fun get(id: Long) = _jobs.value.firstOrNull { it.id == id }
 
     private fun update(id: Long, persist: Boolean = true, f: (DlJob) -> DlJob) {
-        _jobs.update { l -> l.map { if (it.id == id) f(it) else it } }
+        _jobs.update { l ->
+            l.map {
+                if (it.id != id) it
+                else f(it).let { n -> if (n.status == JobStatus.DONE && n.finishedAt == 0L) n.copy(finishedAt = System.currentTimeMillis()) else n }
+            }
+        }
         if (persist) save()
     }
 
-    fun enqueue(o: DlOptions, fileName: String, knownSize: Long): Long {
+    fun enqueue(o: DlOptions, fileName: String, knownSize: Long, startAt: Long = 0): Long {
         val id = System.currentTimeMillis()
-        val job = DlJob(id = id, opts = o, fileName = fileName, total = knownSize)
-        _jobs.update { listOf(job.copy(status = JobStatus.QUEUED, message = "Waiting to start")) + it }
+        val later = startAt > System.currentTimeMillis()
+        val job = DlJob(id = id, opts = o, fileName = fileName, total = knownSize, startAt = if (later) startAt else 0)
+        _jobs.update { listOf(job.copy(status = JobStatus.QUEUED, message = if (later) "Starts " + Schedule.label(startAt) else "Waiting to start")) + it }
         save()
+        if (later) Schedule.arm(app, _jobs.value)
         return id
+    }
+
+    /** Moves a waiting, paused or failed download to a later start time (0 = now). */
+    fun reschedule(id: Long, startAt: Long) {
+        val later = startAt > System.currentTimeMillis()
+        if (get(id)?.status == JobStatus.RUNNING) return
+        update(id) { it.copy(status = JobStatus.QUEUED, startAt = if (later) startAt else 0, speed = 0,
+            message = if (later) "Starts " + Schedule.label(startAt) else "Waiting to start") }
+        Schedule.arm(app, _jobs.value)
+    }
+
+    /** Called by the alarm: makes sure the list is loaded so due downloads start. */
+    fun wake(ctx: Context) {
+        init(ctx)
+        runCatching { schedule() }
+        Schedule.arm(app, _jobs.value)
     }
 
     fun start(id: Long) {
@@ -128,7 +189,7 @@ object DownloadManager {
         stopReason.remove(id)
         update(id) {
             it.copy(
-                status = JobStatus.RUNNING, speed = 0, message = "Starting...", startedAt = System.currentTimeMillis(),
+                status = JobStatus.RUNNING, speed = 0, message = "Starting...", startedAt = System.currentTimeMillis(), startAt = 0,
                 log = (it.log + "--- started ---").takeLast(300)
             )
         }
@@ -166,7 +227,10 @@ object DownloadManager {
     }
 
     fun clearFinished() {
-        _jobs.value.filter { it.status == JobStatus.DONE }.forEach { runCatching { rawLogFile(it.id).delete() } }
+        val done = _jobs.value.filter { it.status == JobStatus.DONE }
+        _history.update { h -> (done.map { HistoryItem.of(it) } + h).take(1000) }
+        saveHistory()
+        done.forEach { runCatching { rawLogFile(it.id).delete() } }
         _jobs.update { l -> l.filter { it.status != JobStatus.DONE } }
         save()
     }

@@ -145,7 +145,8 @@ fun AboutScreen() {
         SectionCard(title = "Little promises") {
             listOf(
                 "No ads. Not now, not later.",
-                "No trackers, no accounts, no sign-ups.",
+                "No trackers, and no Master DM account or sign-up.",
+                "Optional site logins (like Instagram) stay only on this phone, and Master DM never sees your password.",
                 "Your links, files and logins stay on your phone. Optional site logins happen on the site's own page.",
                 "It only goes online to download what you asked for and to check for engine updates.",
                 "Free and open source, forever."

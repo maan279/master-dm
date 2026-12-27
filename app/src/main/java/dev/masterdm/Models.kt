@@ -115,6 +115,10 @@ data class DlOptions(
     val zip: Boolean = true,
     /** gallery-dl: only the newest N items (0 = all). */
     val galleryLimit: Int = 0,
+    /** gallery-dl: only these posts (one link per line), chosen in the preview grid. */
+    val galleryPick: String = "",
+    /** gallery-dl: only these items by position, like "1,4,7-9" (sites without post links). */
+    val galleryRange: String = "",
     /** Title shown in the list before the real file name is known. */
     val title: String = ""
 ) {
@@ -158,6 +162,8 @@ data class DlOptions(
         put("boost", boost)
         put("zip", zip)
         put("galleryLimit", galleryLimit)
+        put("galleryPick", galleryPick)
+        put("galleryRange", galleryRange)
         put("title", title)
     }
 
@@ -202,6 +208,8 @@ data class DlOptions(
             boost = j.optBoolean("boost", true),
             zip = j.optBoolean("zip", true),
             galleryLimit = j.optInt("galleryLimit", 0),
+            galleryPick = j.optString("galleryPick", ""),
+            galleryRange = j.optString("galleryRange", ""),
             title = j.optString("title", "")
         )
     }
@@ -225,7 +233,11 @@ data class DlJob(
     val log: List<String> = emptyList(),
     val command: String = "",
     val lanes: List<LaneStat> = emptyList(),
-    val startedAt: Long = 0
+    val startedAt: Long = 0,
+    /** Scheduled start time (epoch ms); 0 = start as soon as possible. */
+    val startAt: Long = 0,
+    /** When it finished (epoch ms), for the history. */
+    val finishedAt: Long = 0
 ) {
     val outPath: String get() = File(opts.dir, fileName).path
 
@@ -238,6 +250,8 @@ data class DlJob(
         put("downloaded", downloaded)
         put("total", total)
         put("message", message)
+        put("startAt", startAt)
+        put("finishedAt", finishedAt)
     }
 
     companion object {
@@ -249,7 +263,9 @@ data class DlJob(
             percent = j.optDouble("percent", -1.0).toFloat(),
             downloaded = j.optLong("downloaded", 0),
             total = j.optLong("total", 0),
-            message = j.optString("message", "")
+            message = j.optString("message", ""),
+            startAt = j.optLong("startAt", 0),
+            finishedAt = j.optLong("finishedAt", 0)
         )
     }
 }
@@ -323,3 +339,36 @@ internal fun jobsFromJson(s: String): List<DlJob> = runCatching {
     val a = JSONArray(s)
     (0 until a.length()).map { DlJob.fromJson(a.getJSONObject(it)) }
 }.getOrDefault(emptyList())
+
+
+/** One finished download in the history (after "Clear" took it off the list). */
+data class HistoryItem(
+    val name: String,
+    val path: String,
+    val url: String,
+    val size: Long,
+    val engine: String,
+    val finishedAt: Long
+) {
+    val site: String get() = runCatching { java.net.URI(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("name", name); put("path", path); put("url", url); put("size", size); put("engine", engine); put("finishedAt", finishedAt)
+    }
+
+    companion object {
+        fun of(j: DlJob) = HistoryItem(j.fileName, j.outPath, j.opts.url, maxOf(j.downloaded, j.total), j.opts.engineLabel,
+            if (j.finishedAt > 0) j.finishedAt else j.id)
+
+        fun listToJson(l: List<HistoryItem>): String = JSONArray().also { a -> l.forEach { a.put(it.toJson()) } }.toString()
+
+        fun listFromJson(s: String): List<HistoryItem> = runCatching {
+            val a = JSONArray(s)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                HistoryItem(o.optString("name"), o.optString("path"), o.optString("url"), o.optLong("size"),
+                    o.optString("engine"), o.optLong("finishedAt"))
+            }
+        }.getOrDefault(emptyList())
+    }
+}

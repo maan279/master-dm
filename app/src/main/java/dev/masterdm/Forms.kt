@@ -296,3 +296,26 @@ internal fun DirPicker(start: String, onPick: (String) -> Unit, onDismiss: () ->
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
+
+
+/** Shows the phone's clock picker; the chosen time is today if still ahead, otherwise tomorrow. */
+internal fun pickStartTime(ctx: android.content.Context, onPicked: (Long) -> Unit) {
+    val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.HOUR_OF_DAY, 1) }
+    android.app.TimePickerDialog(ctx, { _, h, m ->
+        val t = Schedule.nextAt(h, m)
+        onPicked(t)
+        android.widget.Toast.makeText(ctx, "Starts " + Schedule.label(t), android.widget.Toast.LENGTH_SHORT).show()
+    }, c.get(java.util.Calendar.HOUR_OF_DAY), 0, android.text.format.DateFormat.is24HourFormat(ctx)).show()
+}
+
+/** "Now" or "Later (pick a time)" for a new download; [startAt] 0 = now. */
+@Composable
+internal fun WhenRow(startAt: Long, onChange: (Long) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Start", fontSize = 14.sp, modifier = Modifier.padding(end = 4.dp))
+        FilterChip(selected = startAt == 0L, onClick = { onChange(0) }, label = { Text("Now") })
+        FilterChip(selected = startAt > 0L, onClick = { pickStartTime(ctx) { onChange(it) } },
+            label = { Text(if (startAt > 0) Schedule.label(startAt) else "Later\u2026") })
+    }
+}

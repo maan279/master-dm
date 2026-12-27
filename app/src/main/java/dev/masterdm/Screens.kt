@@ -1,5 +1,7 @@
 package dev.masterdm
 
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PlayArrow
@@ -190,6 +192,7 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
     var probing by remember { mutableStateOf(false) }
     var showAdv by remember { mutableStateOf(false) }
     var showDirs by remember { mutableStateOf(false) }
+    var startAt by remember { mutableLongStateOf(0L) }
     var ready by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -236,8 +239,9 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
         val base = if (isTorrent(u) && o.engine != EngineId.ARIA2) Engines.switchEngine(o, Prefs.loadFor(ctx, EngineId.ARIA2)) else o
         val fixed = base.copy(url = u, fileName = finalName)
         Prefs.save(ctx, fixed)
-        DownloadManager.enqueue(fixed, finalName, probe?.size ?: 0)
+        DownloadManager.enqueue(fixed, finalName, probe?.size ?: 0, startAt)
         o = o.copy(url = "", fileName = "")
+        startAt = 0
         onStarted()
     }
 
@@ -387,6 +391,8 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
             }
         }
 
+        SectionCard { WhenRow(startAt) { startAt = it } }
+
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = { sendToAdm(ctx, o.url.trim()) }
@@ -398,7 +404,10 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             shape = RoundedCornerShape(24.dp),
             onClick = { start() }
-        ) { Text("Start download with ${o.engine.label}", Modifier.padding(vertical = 6.dp), fontSize = 16.sp) }
+        ) {
+            Text(if (startAt > 0) "Schedule for " + Schedule.label(startAt) else "Start download with ${o.engine.label}",
+                Modifier.padding(vertical = 6.dp), fontSize = 16.sp)
+        }
     }
     }
 
@@ -420,7 +429,10 @@ fun DownloadsScreen(jobs: List<DlJob>) {
             now = System.currentTimeMillis()
         }
     }
-    if (jobs.isEmpty()) {
+    val history by DownloadManager.history.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("all") }
+    if (jobs.isEmpty() && history.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("No downloads yet", style = MaterialTheme.typography.titleMedium)
@@ -429,9 +441,40 @@ fun DownloadsScreen(jobs: List<DlJob>) {
         }
         return
     }
-    val active = jobs.filter { it.status != JobStatus.DONE }
-    val done = jobs.filter { it.status == JobStatus.DONE }
+    val q = query.trim().lowercase()
+    fun hit(vararg fields: String) = q.isEmpty() || fields.any { it.lowercase().contains(q) }
+    val shown = jobs.filter { j ->
+        hit(j.fileName, j.opts.url, j.opts.engineLabel) && when (filter) {
+            "active" -> j.status != JobStatus.DONE && j.status != JobStatus.FAILED
+            "done" -> j.status == JobStatus.DONE
+            "failed" -> j.status == JobStatus.FAILED
+            "history" -> false
+            else -> true
+        }
+    }
+    val hist = if (filter == "all" || filter == "history") history.filter { hit(it.name, it.url, it.site, it.engine) } else emptyList()
+    val active = shown.filter { it.status != JobStatus.DONE }
+    val done = shown.filter { it.status == JobStatus.DONE }
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item(key = "search") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search by name or site") },
+                    leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { query = "" }) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Clear, "Clear search")
+                        }
+                    },
+                    shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("all" to "All", "active" to "In progress", "done" to "Finished", "failed" to "Failed", "history" to "History ${history.size}")
+                        .forEach { (k, label) -> FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) }) }
+                }
+            }
+        }
         if (active.isNotEmpty()) {
             item(key = "h-active") { ListHeader("In progress", active.size) }
             items(active, key = { it.id }) { JobCard(it, now) }
@@ -439,10 +482,61 @@ fun DownloadsScreen(jobs: List<DlJob>) {
         if (done.isNotEmpty()) {
             item(key = "h-done") {
                 ListHeader("Finished", done.size) {
-                    TextButton(onClick = { DownloadManager.clearFinished() }) { Text("Clear", fontSize = 13.sp) }
+                    TextButton(onClick = { DownloadManager.clearFinished() }) { Text("Move to history", fontSize = 13.sp) }
                 }
             }
             items(done, key = { it.id }) { JobCard(it, now) }
+        }
+        if (hist.isNotEmpty()) {
+            item(key = "h-hist") {
+                ListHeader("History", hist.size) {
+                    if (filter == "history") TextButton(onClick = { DownloadManager.clearHistory() }) { Text("Clear history", fontSize = 13.sp) }
+                }
+            }
+            items(hist, key = { "h" + it.finishedAt + it.path }) { HistoryRow(it) }
+        }
+        if (active.isEmpty() && done.isEmpty() && hist.isEmpty()) {
+            item(key = "none") {
+                Text(if (q.isNotEmpty()) "Nothing matches \"$query\"." else "Nothing here.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(h: HistoryItem) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    val exists = remember(h.path) { java.io.File(h.path).isFile }
+    val date = remember(h.finishedAt) {
+        java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(h.finishedAt))
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+        color = (LocalLook.current.card ?: cs.surfaceContainerHigh).copy(alpha = 0.6f),
+        onClick = { if (exists) openPath(ctx, h.path) else Toast.makeText(ctx, "The file was moved or deleted", Toast.LENGTH_SHORT).show() }
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FileBadge(h.name, if (exists) cs.onSurfaceVariant else cs.outline)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(h.name, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(listOfNotNull(date, h.site.ifBlank { null }, if (h.size > 0) formatBytes(h.size) else null,
+                    if (!exists) "file removed" else null).joinToString("  \u00B7  "),
+                    fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Box {
+                androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, "More")
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (h.url.isNotBlank()) DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copy(ctx, "link", h.url, "Link copied") })
+                    DropdownMenuItem(text = { Text("Copy file path") }, onClick = { menu = false; copy(ctx, "path", h.path, "Path copied") })
+                    DropdownMenuItem(text = { Text("Remove from history") }, onClick = { menu = false; DownloadManager.forgetHistory(h) })
+                }
+            }
         }
     }
 }
@@ -480,7 +574,7 @@ private fun JobCard(j: DlJob, now: Long) {
     val status = buildList {
         when (j.status) {
             JobStatus.RUNNING -> {
-                add(if (j.percent >= 0) "${j.percent}%" else "Downloading")
+                add(if (j.percent >= 0) "${j.percent.toInt()}%" else "Downloading")
                 if (j.speed > 0) add(formatBytes(j.speed) + "/s")
                 if (j.eta.isNotBlank()) add(j.eta + " left")
             }
@@ -491,9 +585,9 @@ private fun JobCard(j: DlJob, now: Long) {
             JobStatus.FAILED -> add("Failed")
             JobStatus.PAUSED -> {
                 add("Paused")
-                if (j.percent >= 0) add("${j.percent}%")
+                if (j.percent >= 0) add("${j.percent.toInt()}%")
             }
-            JobStatus.QUEUED -> add("Waiting")
+            JobStatus.QUEUED -> add(if (j.startAt > System.currentTimeMillis()) "Starts " + Schedule.label(j.startAt) else "Waiting")
         }
         if (j.status != JobStatus.RUNNING || j.speed <= 0) add(j.opts.engineLabel)
     }.joinToString("  \u00B7  ")
@@ -531,6 +625,13 @@ private fun JobCard(j: DlJob, now: Long) {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (j.status == JobStatus.DONE && canOpen(j)) DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; openFile(ctx, j) })
                         if (j.status == JobStatus.DONE && canOpen(j)) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; shareFile(ctx, j) })
+                        if (j.status != JobStatus.RUNNING && j.status != JobStatus.DONE) {
+                            DropdownMenuItem(text = { Text("Start later\u2026") }, onClick = {
+                                menu = false
+                                pickStartTime(ctx) { t -> DownloadManager.reschedule(j.id, t) }
+                            })
+                            if (j.startAt > 0) DropdownMenuItem(text = { Text("Start now") }, onClick = { menu = false; DownloadManager.start(j.id) })
+                        }
                         DropdownMenuItem(text = { Text("Copy link") }, onClick = { menu = false; copy(ctx, "link", j.opts.url, "Link copied") })
                         DropdownMenuItem(text = { Text("Copy file path") }, onClick = { menu = false; copy(ctx, "path", j.outPath, "Path copied") })
                         if (j.status == JobStatus.FAILED) {
@@ -655,10 +756,13 @@ private fun fileUri(ctx: Context, j: DlJob): android.net.Uri =
 private fun mimeOf(path: String): String =
     android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substringAfterLast('.', "").lowercase()) ?: "*/*"
 
-private fun openFile(ctx: Context, j: DlJob) {
+private fun openFile(ctx: Context, j: DlJob) = openPath(ctx, j.outPath)
+
+private fun openPath(ctx: Context, path: String) {
     runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(path))
         val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
-            .setDataAndType(fileUri(ctx, j), mimeOf(j.outPath))
+            .setDataAndType(uri, mimeOf(path))
             .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(android.content.Intent.createChooser(i, "Open with").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure { Toast.makeText(ctx, "No app can open this file", Toast.LENGTH_SHORT).show() }

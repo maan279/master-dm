@@ -1,5 +1,11 @@
 package dev.masterdm
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import android.content.ClipboardManager
 import android.content.Context
@@ -93,7 +99,18 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
     var zip by remember { mutableStateOf(true) }
     var limit by remember { mutableStateOf(0) }
     var showDirs by remember { mutableStateOf(false) }
+    var startAt by remember { mutableStateOf(0L) }
     var recheck by remember { mutableStateOf(0) }
+    // Preview grid for profiles and galleries.
+    val posts = remember { mutableStateListOf<Media.GalleryPost>() }
+    val picked = remember { mutableStateListOf<String>() }
+    var listing by remember { mutableStateOf(false) }
+    var listErr by remember { mutableStateOf<Media.ListResult.Err?>(null) }
+    var resolved by remember { mutableStateOf<String?>(null) }
+    var more by remember { mutableStateOf(false) }
+    var nextFrom by remember { mutableStateOf(1) }
+    var loadMore by remember { mutableStateOf(0) }
+    val page = 30
 
     LaunchedEffect(url, recheck) {
         result = null
@@ -112,6 +129,32 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
         }
     }
     val info = (result as? Media.InfoResult.Ok)?.info
+
+    // New link (or back in photos mode): start the post list again.
+    LaunchedEffect(url, mode, recheck) {
+        posts.clear(); picked.clear(); listErr = null; resolved = null; more = false; nextFrom = 1; loadMore = 0
+    }
+    LaunchedEffect(url, mode, recheck, loadMore) {
+        val u = url.trim()
+        if (mode != "gallery" || !u.startsWith("http", ignoreCase = true)) return@LaunchedEffect
+        if (loadMore == 0) delay(700)
+        listing = true
+        val r = withContext(Dispatchers.IO) { Media.listGallery(ctx, u, nextFrom, page, resolved) }
+        listing = false
+        when (r) {
+            is Media.ListResult.Ok -> {
+                val have = posts.map { it.key }.toSet()
+                // A post cut in two by the page edge: merge its files.
+                r.posts.forEach { p ->
+                    val i = posts.indexOfFirst { it.key == p.key }
+                    if (i >= 0) posts[i] = posts[i].copy(files = posts[i].files + p.files, videos = posts[i].videos + p.videos, indices = posts[i].indices + p.indices)
+                    else if (p.key !in have) posts += p
+                }
+                resolved = r.resolvedUrl; more = r.more; nextFrom += page; listErr = null
+            }
+            is Media.ListResult.Err -> listErr = r
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         BackBar("Social video & photo", onBack)
@@ -161,6 +204,14 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                 )
             }
 
+            if (mode == "gallery" && url.startsWith("http", ignoreCase = true)) {
+                GalleryGrid(
+                    posts = posts, picked = picked, loading = listing, more = more,
+                    error = listErr?.message, onRetry = { recheck++ }, onMore = { loadMore++ },
+                    login = listErr?.needsLogin?.let { s -> { LoginHint(s, onLogin) } }
+                )
+            }
+
             SectionCard(title = "What to save") {
                 ChipRow(listOf("Video" to "video", "Audio only" to "audio", "Photos & all media" to "gallery"), mode) { mode = it }
                 when (mode) {
@@ -191,7 +242,7 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                             fontSize = 13.sp
                         )
                         Toggle("Pack everything into one ZIP file", zip) { zip = it }
-                        NumField("Only the newest (number of posts, 0 = all)", limit, Modifier.fillMaxWidth()) { limit = it }
+                        if (picked.isEmpty()) NumField("Only the newest (number of posts, 0 = all)", limit, Modifier.fillMaxWidth()) { limit = it }
                         Text(
                             "Instagram slows down very fast downloads, so big profiles take a while on purpose.",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -207,6 +258,7 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                     OutlinedTextField(value = dir, onValueChange = { dir = it }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(20.dp))
                     FilledTonalButton(onClick = { showDirs = true }) { Text("Browse") }
                 }
+                WhenRow(startAt) { startAt = it }
             }
             Text(
                 "Only download what you have the right to save. Copy-protected (DRM) streams can't be downloaded.",
@@ -225,6 +277,7 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                         Toast.makeText(ctx, "Paste a link first", Toast.LENGTH_SHORT).show(); return@Button
                     }
                     val gallery = mode == "gallery"
+                    val chosen = posts.filter { it.key in picked }
                     val fmt = if (mode == "audio") audioFmt else quality
                     val ext = when (fmt) { "audio_mp3" -> ".mp3"; "audio_m4a" -> ".m4a"; else -> ".mp4" }
                     val base = sanitizeName(
@@ -238,16 +291,23 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                     val o = saved.copy(
                         kind = if (gallery) KIND_GALLERY else KIND_MEDIA, url = u, dir = dir, fileName = name,
                         mediaFormat = fmt, subs = subs, playlist = playlist && info?.isPlaylist == true,
-                        boost = boost, zip = zip, galleryLimit = limit, title = info?.title ?: base,
+                        boost = boost, zip = zip, galleryLimit = if (gallery && picked.isNotEmpty()) 0 else limit, title = info?.title ?: base,
+                        galleryPick = if (gallery && picked.isNotEmpty() && chosen.all { it.postUrl.isNotBlank() }) chosen.joinToString("\n") { it.postUrl } else "",
+                        galleryRange = if (gallery && picked.isNotEmpty() && chosen.any { it.postUrl.isBlank() }) chosen.flatMap { it.indices }.sorted().joinToString(",") else "",
                         engine = EngineId.ARIA2, checksum = "", extraArgs = ""
                     )
                     Prefs.save(ctx, saved.copy(dir = dir))
-                    DownloadManager.enqueue(o, name, if (gallery) 0 else info?.sizeBest ?: 0)
+                    DownloadManager.enqueue(o, name, if (gallery) 0 else info?.sizeBest ?: 0, startAt)
                     onStarted()
                 }
             ) {
                 Text(
-                    when (mode) { "audio" -> "Download audio"; "gallery" -> "Download photos & media"; else -> "Download video" },
+                    if (startAt > 0) "Schedule for " + Schedule.label(startAt)
+                    else when (mode) {
+                        "audio" -> "Download audio"
+                        "gallery" -> if (picked.isNotEmpty()) "Download ${picked.size} selected" else "Download everything"
+                        else -> "Download video"
+                    },
                     Modifier.padding(vertical = 6.dp), fontSize = 16.sp
                 )
             }
@@ -310,4 +370,90 @@ private fun loadImage(url: String): ImageBitmap? = runCatching {
     val bytes = c.inputStream.use { it.readBytes() }
     val opts = BitmapFactory.Options().apply { inSampleSize = if (bytes.size > 600_000) 2 else 1 }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+}.getOrNull()
+
+
+/** Thumbnails of the posts; tap to pick some, or download everything when none is picked. */
+@Composable
+private fun GalleryGrid(
+    posts: List<Media.GalleryPost>, picked: MutableList<String>, loading: Boolean, more: Boolean,
+    error: String?, onRetry: () -> Unit, onMore: () -> Unit, login: (@Composable () -> Unit)?
+) {
+    val cs = MaterialTheme.colorScheme
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    posts.isEmpty() && loading -> "Loading posts..."
+                    posts.isEmpty() -> "Posts"
+                    picked.isEmpty() -> "${posts.size} posts${if (more) "+" else ""} \u00B7 tap to pick, or download all"
+                    else -> "${picked.size} of ${posts.size} picked"
+                },
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
+            )
+            if (posts.isNotEmpty()) {
+                if (picked.size < posts.size) TextButton(onClick = { picked.clear(); picked.addAll(posts.map { it.key }) }) { Text("Select all") }
+                if (picked.isNotEmpty()) TextButton(onClick = { picked.clear() }) { Text("Clear") }
+            }
+        }
+        if (loading && posts.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error != null && posts.isEmpty()) {
+            Text(error, fontSize = 13.sp, color = cs.error)
+            Text("You can still press Download: it tries again while downloading.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+            login?.invoke()
+            TextButton(onClick = onRetry) { Text("Try again") }
+        }
+        posts.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { p ->
+                    val on = p.key in picked
+                    Box(
+                        Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                            .background(cs.surfaceContainerHighest)
+                            .clickable { if (on) picked.remove(p.key) else picked.add(p.key) }
+                    ) {
+                        val img by produceState<ImageBitmap?>(null, p.thumb) {
+                            value = withContext(Dispatchers.IO) { loadThumb(p.thumb) }
+                        }
+                        img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        if (p.videos > 0 || p.files > 1) {
+                            Text(
+                                buildString { if (p.videos > 0) append("\u25B6"); if (p.files > 1) append(" ${p.files}") }.trim(),
+                                fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                        if (on) {
+                            Box(Modifier.fillMaxSize().background(cs.primary.copy(alpha = 0.35f)))
+                            Box(
+                                Modifier.align(Alignment.TopStart).padding(5.dp).size(22.dp).background(cs.primary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) { Text("\u2713", color = cs.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        if (posts.isNotEmpty() && (more || loading)) {
+            OutlinedButton(onClick = onMore, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+                Text(if (loading) "Loading..." else "Load more")
+            }
+        }
+    }
+}
+
+/** Small thumbnail (about 300 px), so a big grid stays light on memory. */
+private fun loadThumb(url: String): ImageBitmap? = runCatching {
+    if (url.isBlank()) return null
+    val c = URL(url).openConnection() as HttpURLConnection
+    c.connectTimeout = 15000; c.readTimeout = 15000
+    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
+    val bytes = c.inputStream.use { it.readBytes() }
+    val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+    var s = 1
+    while (b.outWidth / (s * 2) >= 300 && b.outHeight / (s * 2) >= 300) s *= 2
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
 }.getOrNull()

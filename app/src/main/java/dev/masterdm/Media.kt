@@ -305,15 +305,128 @@ object Media {
     private fun galleryCommand(ctx: Context, o: DlOptions, fileName: String): List<String> {
         val c = mutableListOf(python(ctx).path, galleryDl(ctx).path)
         c += listOf("-D", galleryFolder(o, fileName).path, "--no-colors")
-        if (o.galleryLimit > 0) c += listOf("--range", "1-${o.galleryLimit}")
+        if (o.galleryRange.isNotBlank()) c += listOf("--range", o.galleryRange.trim())
+        else if (o.galleryLimit > 0 && o.galleryPick.isBlank()) c += listOf("--range", "1-${o.galleryLimit}")
         if (o.retries > 0) c += listOf("-R", o.retries.toString())
         parseRate(o.speedLimit)?.let { c += listOf("-r", it.toString()) }
         if (o.proxy.isNotBlank()) c += listOf("--proxy", o.proxy.trim())
         if (o.userAgent.isNotBlank()) c += listOf("-o", "extractor.user-agent=${o.userAgent.trim()}")
         siteOf(o.url)?.let { s -> if (loggedIn(ctx, s)) c += listOf("--cookies", cookieFile(ctx, s).path) }
         c += splitArgs(o.extraArgs)
-        c += o.url.trim()
+        val picked = o.galleryPick.lines().map { it.trim() }.filter { it.startsWith("http") }
+        if (picked.isNotEmpty()) c += picked else c += o.url.trim()
         return c
+    }
+
+    // ---- gallery preview (list posts without downloading) ----------------------
+
+    /** One post of a profile or gallery: its files share the post's link. */
+    data class GalleryPost(
+        val key: String,
+        val postUrl: String,
+        val thumb: String,
+        val files: Int,
+        val videos: Int,
+        /** Positions of its files in the whole listing (1 = newest), for sites without post links. */
+        val indices: List<Int>
+    )
+
+    sealed class ListResult {
+        data class Ok(val posts: List<GalleryPost>, val resolvedUrl: String, val more: Boolean) : ListResult()
+        data class Err(val message: String, val needsLogin: Site?) : ListResult()
+    }
+
+    private fun runGalleryJson(ctx: Context, url: String, range: String?): Pair<String, String> {
+        val cmd = mutableListOf(python(ctx).path, galleryDl(ctx).path, "-j", "--no-colors")
+        if (range != null) cmd += listOf("--range", range)
+        siteOf(url)?.let { s -> if (loggedIn(ctx, s)) cmd += listOf("--cookies", cookieFile(ctx, s).path) }
+        cmd += url
+        val pb = ProcessBuilder(cmd).redirectInput(File("/dev/null"))
+        pb.environment().putAll(env(ctx))
+        val p = pb.start()
+        val err = StringBuilder()
+        val t = Thread { runCatching { p.errorStream.bufferedReader().forEachLine { if (err.length < 8000) err.appendLine(it) } } }.also { it.start() }
+        val out = p.inputStream.bufferedReader().use { it.readText() }
+        if (!p.waitFor(150, TimeUnit.SECONDS)) p.destroyForcibly()
+        t.join(2000)
+        // In -j mode errors come inside the output as [-1, {"error": ..., "message": ...}].
+        runCatching {
+            val a = org.json.JSONArray(out)
+            for (i in 0 until a.length()) {
+                val m = a.optJSONArray(i) ?: continue
+                if (m.optInt(0) == -1) m.optJSONObject(1)?.let { e -> err.appendLine("[error] ${e.optString("error")}: ${e.optString("message")}") }
+            }
+        }
+        return out to err.toString()
+    }
+
+    /**
+     * Lists [count] files starting at file number [from] (1-based) and groups them into posts.
+     * A profile link first points on to its "posts" page; that step is followed once and
+     * returned as resolvedUrl, so "Load more" can ask for the next files directly.
+     */
+    fun listGallery(ctx: Context, url: String, from: Int, count: Int, resolved: String? = null): ListResult {
+        ensure(ctx)?.let { return ListResult.Err(it, null) }
+        return try {
+            var target = resolved ?: url.trim()
+            if (resolved == null) {
+                // One step without a range, to see whether this link only points on to other pages.
+                val (out, err) = runGalleryJson(ctx, target, "1-1")
+                val a = runCatching { org.json.JSONArray(out) }.getOrNull()
+                    ?: return listErr(url, err)
+                val urls = (0 until a.length()).mapNotNull { a.optJSONArray(it) }
+                if (urls.none { it.optInt(0) == 3 }) {
+                    val q = urls.firstOrNull { it.optInt(0) == 6 }?.optString(1)
+                    if (q.isNullOrBlank()) return listErr(url, err.ifBlank { "Nothing to download was found at this link." })
+                    target = q
+                }
+            }
+            val (out, err) = runGalleryJson(ctx, target, "$from-${from + count - 1}")
+            val a = runCatching { org.json.JSONArray(out) }.getOrNull() ?: return listErr(url, err)
+            val isIg = siteOf(url) == Site.INSTAGRAM
+            val order = LinkedHashMap<String, MutableList<Triple<Int, String, JSONObject>>>()
+            var n = 0
+            for (i in 0 until a.length()) {
+                val m = a.optJSONArray(i) ?: continue
+                if (m.optInt(0) != 3) continue
+                val fileUrl = m.optString(1)
+                val kw = m.optJSONObject(2) ?: JSONObject()
+                val key = kw.optString("post_shortcode").ifBlank { kw.optString("shortcode") }
+                    .ifBlank { kw.optString("post_id") }.ifBlank { kw.optString("id") }.ifBlank { fileUrl }
+                order.getOrPut(key) { mutableListOf() } += Triple(from + n, fileUrl, kw)
+                n++
+            }
+            if (n == 0 && from == 1) return listErr(url, err.ifBlank { "No photos or videos were found at this link." })
+            val posts = order.map { (key, files) ->
+                fun isVid(f: Triple<Int, String, JSONObject>) =
+                    f.third.optString("extension").lowercase() in setOf("mp4", "webm", "mov", "m4v") ||
+                        f.third.optString("video_url").isNotBlank()
+                val first = files.first()
+                val thumb = files.firstNotNullOfOrNull { f -> f.third.optString("display_url").ifBlank { null } }
+                    ?: files.firstOrNull { !isVid(it) }?.second ?: first.third.optString("thumbnail")
+                val sc = first.third.optString("post_shortcode").ifBlank { first.third.optString("shortcode") }
+                val postUrl = when {
+                    isIg && sc.isNotBlank() -> "https://www.instagram.com/p/$sc/"
+                    else -> first.third.optString("post_url")
+                }
+                GalleryPost(key, postUrl, thumb, files.size, files.count { isVid(it) }, files.map { it.first })
+            }
+            ListResult.Ok(posts, target, n >= count)
+        } catch (e: Exception) {
+            ListResult.Err("Could not read the link: ${e.message}", null)
+        }
+    }
+
+    private fun listErr(url: String, err: String): ListResult.Err {
+        val site = siteOf(url)
+        val login = Regex("login|log in|sign in|cookies|AuthRequired|NotFoundError|401|rate-limit|challenge|private", RegexOption.IGNORE_CASE).containsMatchIn(err)
+        val msg = when {
+            login && site != null -> "${site.label} didn't show the posts without a login."
+            err.isBlank() -> "The site didn't answer. Check your internet and try again."
+            else -> err.lines().lastOrNull { it.contains("error", true) }?.substringAfter("]")?.trim()?.take(200)
+                ?: "Could not list the posts."
+        }
+        return ListResult.Err(msg, if (login) site else null)
     }
 
     /** Zips a folder into <folder>.zip (stored, photos and videos are already compressed) and deletes the folder. */

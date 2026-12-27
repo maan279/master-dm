@@ -38,6 +38,8 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val sharedUrl = mutableStateOf<String?>(null)
+    /** From the widget: "paste" (read the clipboard) or "downloads" (open that tab). */
+    private val widgetNav = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             MasterTheme {
-                App(sharedUrl)
+                App(sharedUrl, widgetNav)
             }
         }
     }
@@ -63,6 +65,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(i: Intent?) {
+        when (i?.action) {
+            Widget.ACTION_PASTE -> widgetNav.value = "paste"
+            Widget.ACTION_DOWNLOADS -> widgetNav.value = "downloads"
+        }
         if (i?.action == Intent.ACTION_VIEW) {
             i.data?.toString()?.takeIf { it.isNotBlank() }?.let { sharedUrl.value = it }
         }
@@ -78,7 +84,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun App(shared: MutableState<String?>) {
+fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutableStateOf(null)) {
     val ctx = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     var homeMode by remember { mutableStateOf("HUB") }  // HUB, FILE, SOCIAL, BROWSER
@@ -95,6 +101,26 @@ fun App(shared: MutableState<String?>) {
         if (isSocialLink(s)) {
             socialUrl = s; shared.value = null; homeMode = "SOCIAL"
         } else homeMode = "FILE"
+    }
+    // Widget buttons. The clipboard can only be read once the window has focus, so wait a moment.
+    LaunchedEffect(widgetNav.value) {
+        when (widgetNav.value) {
+            "downloads" -> { tab = 1; widgetNav.value = null }
+            "paste" -> {
+                widgetNav.value = null
+                var link: String? = null
+                repeat(6) {
+                    if (link == null) {
+                        kotlinx.coroutines.delay(250)
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val t = runCatching { cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString() }.getOrNull().orEmpty()
+                        link = Regex("""(?i)(https?|ftp)://\S+|magnet:\?\S+""").find(t)?.value
+                    }
+                }
+                if (link != null) shared.value = link
+                else { tab = 0; homeMode = "HUB"; android.widget.Toast.makeText(ctx, "Copy a link first, then tap Paste & download", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
     }
     // Look for newer engines when the app opens (about twice a day), install them if auto-update is on.
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Updater.autoCheck(ctx) } } }
