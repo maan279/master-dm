@@ -142,7 +142,7 @@ fun MasterTheme(content: @Composable () -> Unit) {
             labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
         )
     ) {
-        CompositionLocalProvider(LocalLook provides look) {
+        CompositionLocalProvider(LocalLook provides look, androidx.compose.material3.LocalContentColor provides scheme.onBackground) {
             Box(Modifier.fillMaxSize()) {
                 if (t.fancy) ThemeBackdrop(t) else Box(Modifier.fillMaxSize().background(scheme.background))
                 content()

@@ -113,6 +113,7 @@ fun App(shared: MutableState<String?>) {
     val look = LocalLook.current
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
         bottomBar = {
             NavigationBar(containerColor = look.bar ?: androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer) {
                 NavigationBarItem(

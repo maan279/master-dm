@@ -54,6 +54,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
+/** The phone's Chrome identity without the in-app ("wv") marker: some sites show nothing or block logins otherwise. */
+internal fun browserUserAgent(ctx: android.content.Context): String =
+    android.webkit.WebSettings.getDefaultUserAgent(ctx).replace("; wv", "").replace(Regex(""" Version/\d+(\.\d+)*"""), "")
+
+/** Page problems go to the log (tag MasterDM) so a failure can be diagnosed; never cookies or form data. */
+private class LoggingChrome : WebChromeClient() {
+    override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+        if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR)
+            android.util.Log.w("MasterDM", "page console: ${m.message().take(300)} (${m.sourceId().substringBefore('?').takeLast(80)}:${m.lineNumber()})")
+        return true
+    }
+}
+
 /** One video or audio file that a page loaded or embedded. */
 data class FoundMedia(val url: String, val type: String, val pageUrl: String, val pageTitle: String)
 
@@ -151,13 +164,14 @@ fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -
                         settings.mediaPlaybackRequiresUserGesture = true
                         settings.setSupportMultipleWindows(false) // no pop-up ads
                         settings.loadWithOverviewMode = true
+                        settings.userAgentString = browserUserAgent(c)
                         settings.useWideViewPort = true
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         addJavascriptInterface(object {
                             @JavascriptInterface fun found(u: String) = add(u, null)
                             @JavascriptInterface fun drm(k: String) { main.post { drm = true } }
                         }, "MDM")
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = LoggingChrome()
                         webViewClient = object : WebViewClient() {
                             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                                 val u = req.url.toString()
@@ -234,7 +248,7 @@ fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -
 /** Starts a download for something the page loaded, with the page's referer, cookies and browser identity. */
 private fun startFound(ctx: android.content.Context, f: FoundMedia) {
     val cookie = CookieManager.getInstance().getCookie(f.url).orEmpty()
-    val ua = android.webkit.WebSettings.getDefaultUserAgent(ctx)
+    val ua = browserUserAgent(ctx)
     val title = sanitizeName(f.pageTitle).take(100).ifBlank { "video-${System.currentTimeMillis() / 1000}" }
     val stream = f.type.endsWith("stream")
     val base = Prefs.loadFor(ctx, EngineId.ARIA2)
@@ -257,15 +271,41 @@ fun LoginScreen(site: Media.Site, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var status by remember { mutableStateOf("Log in on ${site.label}'s page below. Master DM never sees your password.") }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar("Log in to ${site.label}", onDone)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            BackBar("Log in to ${site.label}", onDone)
+        }
         Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
             WebView(c).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                @Suppress("DEPRECATION")
+                settings.databaseEnabled = true
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                settings.userAgentString = browserUserAgent(c)
+                setBackgroundColor(android.graphics.Color.WHITE)
+                webChromeClient = LoggingChrome()
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                        android.util.Log.i("MasterDM", "login page: ${url.substringBefore('?')}")
+                    }
+                    override fun onReceivedError(view: WebView, req: WebResourceRequest, err: android.webkit.WebResourceError) {
+                        if (req.isForMainFrame) {
+                            android.util.Log.w("MasterDM", "login page error ${err.errorCode}: ${err.description}")
+                            status = "Could not open ${site.label}: ${err.description}. Check your connection and try again."
+                        }
+                    }
+                    override fun onReceivedHttpError(view: WebView, req: WebResourceRequest, resp: WebResourceResponse) {
+                        if (req.isForMainFrame) android.util.Log.w("MasterDM", "login page HTTP ${resp.statusCode} for ${req.url.path}")
+                    }
+                    override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                        val sch = req.url.scheme.orEmpty()
+                        return sch != "http" && sch != "https" // ignore "open in the app" links
+                    }
                     override fun onPageFinished(view: WebView, url: String) {
                         val all = CookieManager.getInstance().getCookie(site.cookieHost).orEmpty()
                         if (all.split(';').any { it.trim().startsWith(site.sessionCookie + "=") && it.substringAfter('=').isNotBlank() }) {

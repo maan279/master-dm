@@ -1,5 +1,6 @@
 package dev.masterdm
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -57,7 +58,9 @@ import java.net.URL
 @Composable
 internal fun BackBar(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBack) { Text("←", fontSize = 22.sp) }
+        androidx.compose.material3.IconButton(onClick = onBack) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -261,7 +264,10 @@ internal fun Toggle(text: String, value: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun LoginHint(site: Media.Site, onLogin: (Media.Site) -> Unit) {
     Text(
-        "${site.label} often hides content from apps that are not logged in. You can log in once (optional); " +
+        (if (site == Media.Site.INSTAGRAM)
+            "Instagram only shows whole profiles to logged-in users, even public ones. (Online tools work without " +
+                "your login because they use their own accounts on their servers.) Log in once to download profiles; "
+        else "${site.label} often hides content from apps that are not logged in. You can log in once (optional); ") +
             "you type your password on ${site.label}'s own page and Master DM never sees it.",
         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
