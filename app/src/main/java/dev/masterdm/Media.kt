@@ -130,8 +130,27 @@ object Media {
         f.setReadable(false, false); f.setReadable(true, true)
     }
 
+    private fun acctPrefs(ctx: Context) = ctx.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+    fun accountName(ctx: Context, s: Site): String = acctPrefs(ctx).getString("name_${s.name}", "").orEmpty()
+
+    /** Looks up the logged-in Instagram username (shown as "Connected as @name"); other sites just say Connected. */
+    fun rememberAccountName(ctx: Context, s: Site, cookieHeader: String) {
+        if (s != Site.INSTAGRAM) return
+        runCatching {
+            val id = Regex("ds_user_id=(\\d+)").find(cookieHeader)?.groupValues?.get(1) ?: return
+            val c = java.net.URL("https://i.instagram.com/api/v1/users/$id/info/").openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 15000
+            c.setRequestProperty("Cookie", cookieHeader)
+            c.setRequestProperty("X-IG-App-ID", "936619743392459")
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
+            val name = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONObject("user").optString("username")
+            if (name.isNotBlank()) acctPrefs(ctx).edit().putString("name_${s.name}", name).apply()
+        }
+    }
+
     fun logOut(ctx: Context, s: Site) {
         cookieFile(ctx, s).delete()
+        acctPrefs(ctx).edit().remove("name_${s.name}").apply()
         runCatching {
             val cm = android.webkit.CookieManager.getInstance()
             s.domains.forEach { d ->
@@ -166,8 +185,16 @@ object Media {
         val isPlaylist: Boolean,
         val entries: Int,
         val sizeBest: Long,
-        val webpage: String
+        val webpage: String,
+        /** Size of the best video+audio at each height (bytes, 0 = unknown). */
+        val sizeAt: Map<Int, Long> = emptyMap(),
+        val audioSize: Long = 0,
+        val hasSubs: Boolean = false,
+        val list: List<Entry> = emptyList()
     )
+
+    /** One video of a playlist or channel. */
+    data class Entry(val title: String, val url: String, val durationSec: Long)
 
     sealed class InfoResult {
         data class Ok(val info: Info) : InfoResult()
@@ -210,16 +237,37 @@ object Media {
         val heights = mutableSetOf<Int>()
         var hasVideo = false
         var best = 0L
+        var audioBest = 0L
+        val videoAt = HashMap<Int, Long>()      // biggest video-only stream per height
+        val muxedAt = HashMap<Int, Long>()      // biggest stream that already has sound
         j.optJSONArray("formats")?.let { a ->
             for (i in 0 until a.length()) {
                 val f = a.getJSONObject(i)
                 val vc = f.optString("vcodec", "none")
+                val ac = f.optString("acodec", "none")
                 val h = f.optInt("height", 0)
-                if (vc != "none" && h > 0) { hasVideo = true; heights += h }
                 val sz = f.optLong("filesize", 0).takeIf { it > 0 } ?: f.optLong("filesize_approx", 0)
+                if (vc != "none" && h > 0) {
+                    hasVideo = true; heights += h
+                    val m = if (ac == "none") videoAt else muxedAt
+                    if (sz > (m[h] ?: 0)) m[h] = sz
+                } else if (vc == "none" && ac != "none" && sz > audioBest) audioBest = sz
                 if (sz > best) best = sz
             }
         }
+        val sizeAt = heights.associateWith { h ->
+            val v = videoAt[h] ?: 0
+            if (v > 0) v + audioBest else muxedAt[h] ?: 0
+        }
+        val subs = j.optJSONObject("subtitles")?.let { o -> o.keys().asSequence().any { it != "live_chat" } } ?: false
+        val list = j.optJSONArray("entries")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { e ->
+                val u = e.optString("webpage_url").ifBlank { e.optString("url") }.let { x ->
+                    if (x.startsWith("http")) x else if (e.optString("ie_key") == "Youtube" || x.length == 11) "https://www.youtube.com/watch?v=${e.optString("id", x)}" else x
+                }
+                Entry(e.optString("title").ifBlank { e.optString("id") }, u, e.optDouble("duration", 0.0).toLong())
+            }.filter { it.url.startsWith("http") }
+        }.orEmpty()
         if (!playlist && j.optJSONArray("formats") == null && j.optString("url").isNotBlank()) hasVideo = j.optString("vcodec", "") != "none"
         val thumb = j.optString("thumbnail").ifBlank {
             j.optJSONArray("thumbnails")?.let { a -> if (a.length() > 0) a.getJSONObject(a.length() - 1).optString("url") else "" } ?: ""
@@ -234,7 +282,11 @@ object Media {
             isPlaylist = playlist,
             entries = j.optJSONArray("entries")?.length() ?: j.optInt("playlist_count", 0),
             sizeBest = best,
-            webpage = j.optString("webpage_url")
+            webpage = j.optString("webpage_url"),
+            sizeAt = sizeAt,
+            audioSize = audioBest,
+            hasSubs = subs,
+            list = list
         )
     }
 
@@ -309,7 +361,7 @@ object Media {
         // Wait between page requests (gallery-dl's own Instagram default is 6-12 s, which makes profiles crawl).
         c += listOf("-o", "sleep-request=" + paceOf(o.galleryPace))
         // A whole Instagram profile: the Reels tab too, not only the Posts grid.
-        if (o.galleryPick.isBlank() && siteOf(o.url) == Site.INSTAGRAM && isProfile(o.url)) c += listOf("-o", "include=posts,reels")
+        if (o.galleryPick.isBlank() && siteOf(o.url) == Site.INSTAGRAM && isProfile(o.url)) c += listOf("-o", "include=" + o.galleryInclude.ifBlank { "posts,reels" })
         // Videos in the best quality go through yt-dlp (loaded as a module), with ffmpeg to join
         // video and audio and, with boost, aria2c on 16 connections.
         val yArgs = org.json.JSONArray().apply {
@@ -381,7 +433,7 @@ object Media {
      * A profile link first points on to its "posts" page; that step is followed once and
      * returned as resolvedUrl, so "Load more" can ask for the next files directly.
      */
-    fun listGallery(ctx: Context, url: String, from: Int, count: Int, resolved: String? = null): ListResult {
+    fun listGallery(ctx: Context, url: String, from: Int, count: Int, resolved: String? = null, perFile: Boolean = false): ListResult {
         ensure(ctx)?.let { return ListResult.Err(it, null) }
         return try {
             var target = resolved ?: url.trim()
@@ -410,7 +462,7 @@ object Media {
                 if (m.optInt(0) != 3) continue
                 val fileUrl = m.optString(1)
                 val kw = m.optJSONObject(2) ?: JSONObject()
-                val key = kw.optString("post_shortcode").ifBlank { kw.optString("shortcode") }
+                val key = if (perFile) "f${from + n}" else kw.optString("post_shortcode").ifBlank { kw.optString("shortcode") }
                     .ifBlank { kw.optString("post_id") }.ifBlank { kw.optString("id") }.ifBlank { fileUrl }
                 order.getOrPut(key) { mutableListOf() } += Triple(from + n, fileUrl, kw)
                 n++
@@ -498,11 +550,11 @@ object Media {
         return when {
             has("DRM") -> "This video is protected (DRM) and can't be downloaded."
             site != null && has("login", "log in", "cookies", "empty media response", "not granting access", "NotFoundError", "AuthRequired", "401", "rate-limit", "challenge") ->
-                "${site.label} wants a login for this. Log in under Settings → Accounts (optional), then press Retry."
+                "${site.label} wants a login for this. Tap Log in: the download continues by itself."
             has("Private video") -> "This video is private."
             has("Unsupported URL") -> "This link is not a supported video page. Try \"Find videos on a website\" instead."
             has("Sign in to confirm") -> "The site wants you to log in for this video."
-            has("No video formats", "There is no video") -> "There is no video here. Try \"Photos & all media\" for photos."
+            has("No video formats", "There is no video") -> "There is no video here."
             has("Requested format is not available") -> "That quality is not available for this video. Choose Best and try again."
             else -> null
         }

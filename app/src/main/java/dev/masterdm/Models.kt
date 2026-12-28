@@ -121,6 +121,8 @@ data class DlOptions(
     val galleryRange: String = "",
     /** gallery-dl: wait between a site's page requests: careful (6-12 s), normal (3-6 s) or fast (1-2.5 s). */
     val galleryPace: String = "normal",
+    /** Instagram profile: posts,reels (everything), posts or reels. */
+    val galleryInclude: String = "",
     /** Title shown in the list before the real file name is known. */
     val title: String = ""
 ) {
@@ -167,6 +169,7 @@ data class DlOptions(
         put("galleryPick", galleryPick)
         put("galleryRange", galleryRange)
         put("galleryPace", galleryPace)
+        put("galleryInclude", galleryInclude)
         put("title", title)
     }
 
@@ -214,6 +217,7 @@ data class DlOptions(
             galleryPick = j.optString("galleryPick", ""),
             galleryRange = j.optString("galleryRange", ""),
             galleryPace = j.optString("galleryPace", "normal"),
+            galleryInclude = j.optString("galleryInclude", ""),
             title = j.optString("title", "")
         )
     }

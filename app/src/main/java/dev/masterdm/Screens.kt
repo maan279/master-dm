@@ -421,7 +421,7 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
 // ---------------------------------------------------------------------------
 
 @Composable
-fun DownloadsScreen(jobs: List<DlJob>) {
+fun DownloadsScreen(jobs: List<DlJob>, onLogin: (Media.Site) -> Unit = {}) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -477,7 +477,7 @@ fun DownloadsScreen(jobs: List<DlJob>) {
         }
         if (active.isNotEmpty()) {
             item(key = "h-active") { ListHeader("In progress", active.size) }
-            items(active, key = { it.id }) { JobCard(it, now) }
+            items(active, key = { it.id }) { JobCard(it, now, onLogin) }
         }
         if (done.isNotEmpty()) {
             item(key = "h-done") {
@@ -554,7 +554,7 @@ private fun ListHeader(title: String, count: Int, action: @Composable () -> Unit
 
 /** A compact, one-line-status row; tap to expand the details. */
 @Composable
-private fun JobCard(j: DlJob, now: Long) {
+private fun JobCard(j: DlJob, now: Long, onLogin: (Media.Site) -> Unit = {}) {
     val ctx = LocalContext.current
     val look = LocalLook.current
     var expanded by remember { mutableStateOf(false) }
@@ -646,6 +646,14 @@ private fun JobCard(j: DlJob, now: Long) {
                         }
                         DropdownMenuItem(text = { Text("Remove", color = cs.error) }, onClick = { menu = false; confirmDelete = true })
                     }
+                }
+            }
+            val loginSite = if (j.status == JobStatus.FAILED && j.message.contains("wants a login")) Media.siteOf(j.opts.url) else null
+            if (loginSite != null) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${loginSite.label} wants a login. It continues by itself after you log in.", fontSize = 12.sp,
+                        color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    FilledTonalButton(onClick = { onLogin(loginSite) }) { Text("Log in") }
                 }
             }
             if (running || (j.status == JobStatus.PAUSED && frac >= 0)) {
@@ -828,8 +836,8 @@ fun SettingsScreen(onLogin: (Media.Site) -> Unit = {}) {
         var acctTick by remember { mutableStateOf(0) }
         SectionCard(title = "Accounts (optional)") {
             Text(
-                "Only needed for private posts or when a site blocks apps that are not logged in. You log in on the site's own page; " +
-                    "Master DM never sees your password and keeps the login only on this phone.",
+                "You don't need to set these up. Master DM asks only when a site refuses without a login, then carries on by itself. " +
+                    "You log in on the site's own page; Master DM never sees your password and keeps the login only on this phone.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             key(acctTick) {
@@ -838,7 +846,9 @@ fun SettingsScreen(onLogin: (Media.Site) -> Unit = {}) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(site.label, fontWeight = FontWeight.SemiBold)
-                            Text(if (inn) "Logged in" else "Not logged in", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val who = Media.accountName(ctx, site)
+                            Text(if (!inn) "Not connected" else if (who.isNotBlank()) "Connected as @$who" else "Connected",
+                                fontSize = 12.sp, color = if (inn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (inn) OutlinedButton(onClick = { Media.logOut(ctx, site); acctTick++ }) { Text("Log out") }
                         else FilledTonalButton(onClick = { onLogin(site) }) { Text("Log in") }

@@ -82,80 +82,108 @@ fun isSocialLink(url: String): Boolean {
     ).any { u.contains(it) }
 }
 
+/** What a pasted link turned out to be. */
+private enum class Kind { EMPTY, READING, VIDEO, PLAYLIST, PHOTOS, PROFILE, NOTHING }
+
 @Composable
-fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit, onLogin: (Media.Site) -> Unit) {
+fun SocialScreen(
+    initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit, onLogin: (Media.Site) -> Unit,
+    onUrl: (String) -> Unit = {}, onFinder: (String) -> Unit = {}
+) {
     val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     val saved = remember { Prefs.loadFor(ctx, EngineId.ARIA2) }
+    val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var previews by remember { mutableStateOf(ui.getBoolean("previews", true)) }
     var url by remember { mutableStateOf(initialUrl.orEmpty()) }
     var dir by remember { mutableStateOf(saved.dir) }
-    var checking by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Media.InfoResult?>(null) }
-    var mode by remember { mutableStateOf("video") }          // video | audio | gallery
-    var quality by remember { mutableStateOf("best") }
-    var audioFmt by remember { mutableStateOf("audio_mp3") }
+    var kind by remember { mutableStateOf(Kind.EMPTY) }
+    var info by remember { mutableStateOf<Media.Info?>(null) }
+    var problem by remember { mutableStateOf("") }
+    var needLogin by remember { mutableStateOf<Media.Site?>(null) }
+    var fmt by remember { mutableStateOf("best") }
     var subs by remember { mutableStateOf(false) }
-    var playlist by remember { mutableStateOf(false) }
     var boost by remember { mutableStateOf(true) }
     var zip by remember { mutableStateOf(true) }
     var limit by remember { mutableStateOf(0) }
     var pace by remember { mutableStateOf("normal") }
-    var showDirs by remember { mutableStateOf(false) }
-    var startAt by remember { mutableStateOf(0L) }
-    var recheck by remember { mutableStateOf(0) }
-    // Preview grid for profiles and galleries.
+    var include by remember { mutableStateOf("posts,reels") }
+    var pickMode by remember { mutableStateOf(false) }
+    val entryPicked = remember { mutableStateListOf<Int>() }
     val posts = remember { mutableStateListOf<Media.GalleryPost>() }
     val picked = remember { mutableStateListOf<String>() }
     var listing by remember { mutableStateOf(false) }
-    var listErr by remember { mutableStateOf<Media.ListResult.Err?>(null) }
     var resolved by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
     var nextFrom by remember { mutableStateOf(1) }
     var loadMore by remember { mutableStateOf(0) }
+    var showDirs by remember { mutableStateOf(false) }
+    var startAt by remember { mutableStateOf(0L) }
+    var recheck by remember { mutableStateOf(0) }
     val page = 30
 
+    fun addPage(r: Media.ListResult.Ok) {
+        r.posts.forEach { p ->
+            val i = posts.indexOfFirst { it.key == p.key }
+            if (i >= 0) posts[i] = posts[i].copy(files = posts[i].files + p.files, videos = posts[i].videos + p.videos, indices = posts[i].indices + p.indices)
+            else posts += p
+        }
+        resolved = r.resolvedUrl; more = r.more; nextFrom += page
+    }
+
+    LaunchedEffect(url) { onUrl(url) }
+
+    // Read the link and work out what it is: a video, a playlist, photos or a whole profile.
     LaunchedEffect(url, recheck) {
-        result = null
+        info = null; problem = ""; needLogin = null; posts.clear(); picked.clear(); entryPicked.clear()
+        resolved = null; more = false; nextFrom = 1; loadMore = 0; pickMode = false; fmt = "best"; subs = false
         val u = url.trim()
-        if (!u.startsWith("http", ignoreCase = true)) return@LaunchedEffect
-        if (Media.prefersGallery(u)) { mode = "gallery"; return@LaunchedEffect }
-        delay(600)
-        checking = true
-        val r = withContext(Dispatchers.IO) { Media.fetchInfo(ctx, u) }
-        checking = false
-        result = r
-        if (r is Media.InfoResult.Err && r.noVideo) mode = "gallery"
-        if (r is Media.InfoResult.Ok) {
-            if (!r.info.hasVideo && !r.info.isPlaylist) mode = "audio"
-            playlist = r.info.isPlaylist
+        if (!u.startsWith("http", ignoreCase = true)) { kind = Kind.EMPTY; return@LaunchedEffect }
+        delay(500)
+        kind = Kind.READING
+        if (Media.siteOf(u) == Media.Site.INSTAGRAM && Media.isProfile(u)) { kind = Kind.PROFILE; return@LaunchedEffect }
+        suspend fun tryPhotos(): Boolean {
+            val r = withContext(Dispatchers.IO) { Media.listGallery(ctx, u, 1, page, perFile = true) }
+            when (r) {
+                is Media.ListResult.Ok -> if (r.posts.isNotEmpty()) { addPage(r); kind = Kind.PHOTOS; return true }
+                is Media.ListResult.Err -> if (r.needsLogin != null) { needLogin = r.needsLogin; problem = r.message; kind = Kind.NOTHING; return true }
+            }
+            return false
+        }
+        if (Media.prefersGallery(u) && tryPhotos()) return@LaunchedEffect
+        when (val r = withContext(Dispatchers.IO) { Media.fetchInfo(ctx, u) }) {
+            is Media.InfoResult.Ok -> {
+                info = r.info
+                if (r.info.isPlaylist) {
+                    entryPicked.addAll(r.info.list.indices); kind = Kind.PLAYLIST
+                } else {
+                    fmt = if (r.info.hasVideo) "best" else "audio_mp3"; kind = Kind.VIDEO
+                }
+            }
+            is Media.InfoResult.Err -> {
+                if (r.needsLogin != null) { needLogin = r.needsLogin; problem = r.message; kind = Kind.NOTHING }
+                else if (!tryPhotos()) { problem = if (r.noVideo) "No video or photos were found at this link." else r.message; kind = Kind.NOTHING }
+            }
         }
     }
-    val info = (result as? Media.InfoResult.Ok)?.info
 
-    // New link (or back in photos mode): start the post list again.
-    LaunchedEffect(url, mode, recheck) {
-        posts.clear(); picked.clear(); listErr = null; resolved = null; more = false; nextFrom = 1; loadMore = 0
-    }
-    LaunchedEffect(url, mode, recheck, loadMore) {
+    // Profiles: list the posts (also shows whether Instagram wants a login); "Load more" asks for the next page.
+    LaunchedEffect(kind, loadMore) {
         val u = url.trim()
-        if (mode != "gallery" || !u.startsWith("http", ignoreCase = true)) return@LaunchedEffect
-        if (loadMore == 0) delay(700)
+        val first = kind == Kind.PROFILE && posts.isEmpty() && loadMore == 0
+        if (!first && loadMore == 0) return@LaunchedEffect
+        if (kind != Kind.PROFILE && kind != Kind.PHOTOS) return@LaunchedEffect
         listing = true
-        val r = withContext(Dispatchers.IO) { Media.listGallery(ctx, u, nextFrom, page, resolved) }
+        val r = withContext(Dispatchers.IO) { Media.listGallery(ctx, u, nextFrom, page, resolved, perFile = kind == Kind.PHOTOS) }
         listing = false
         when (r) {
-            is Media.ListResult.Ok -> {
-                val have = posts.map { it.key }.toSet()
-                // A post cut in two by the page edge: merge its files.
-                r.posts.forEach { p ->
-                    val i = posts.indexOfFirst { it.key == p.key }
-                    if (i >= 0) posts[i] = posts[i].copy(files = posts[i].files + p.files, videos = posts[i].videos + p.videos, indices = posts[i].indices + p.indices)
-                    else if (p.key !in have) posts += p
-                }
-                resolved = r.resolvedUrl; more = r.more; nextFrom += page; listErr = null
-            }
-            is Media.ListResult.Err -> listErr = r
+            is Media.ListResult.Ok -> addPage(r)
+            is Media.ListResult.Err -> if (posts.isEmpty()) { needLogin = r.needsLogin; problem = r.message }
         }
     }
+
+    val ready = kind in setOf(Kind.VIDEO, Kind.PLAYLIST, Kind.PHOTOS, Kind.PROFILE)
+    val profileUser = remember(url) { url.trim().trimEnd('/').substringBefore('?').trimEnd('/').substringAfterLast('/') }
 
     Column(Modifier.fillMaxSize()) {
         BackBar("Social video & photo", onBack)
@@ -169,154 +197,218 @@ fun SocialScreen(initialUrl: String?, onStarted: () -> Unit, onBack: () -> Unit,
                     label = { Text("Paste a video, post or profile link") }, modifier = Modifier.fillMaxWidth(), minLines = 2,
                     shape = RoundedCornerShape(20.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onClick = {
                         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val t = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
                         Regex("""https?://\S+""").find(t)?.value?.let { url = it }
+                            ?: Toast.makeText(ctx, "No link copied", Toast.LENGTH_SHORT).show()
                     }) { Text("Paste") }
-                    OutlinedButton(onClick = { url = "" }) { Text("Clear") }
+                    if (url.isNotEmpty()) OutlinedButton(onClick = { url = "" }) { Text("Clear") }
                 }
-                Text(
-                    "YouTube, Instagram, Facebook, TikTok, X, Reddit, Vimeo, Pinterest and 1,000+ more sites.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                Toggle("Show previews (thumbnails)", previews) { previews = it; ui.edit().putBoolean("previews", it).apply() }
+                if (kind == Kind.EMPTY) Text(
+                    "YouTube, Instagram, Facebook, TikTok, X, Reddit, Vimeo, Pinterest and 1,000+ more sites. " +
+                        "Paste a video, a post or a whole profile: Master DM shows what it can download.",
+                    fontSize = 12.sp, color = cs.onSurfaceVariant
                 )
             }
 
-            if (checking) SectionCard {
+            if (kind == Kind.READING) SectionCard {
                 Text("Reading the link...", style = MaterialTheme.typography.titleSmall)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
 
-            info?.let { PreviewCard(it) }
+            needLogin?.let { site -> LoginCard(site, onLogin) }
 
-            (result as? Media.InfoResult.Err)?.let { e ->
-                SectionCard {
-                    Text(if (e.noVideo) "No video here: switched to photos & all media." else e.message, fontSize = 14.sp,
-                        color = if (e.noVideo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
-                    e.needsLogin?.let { site -> LoginHint(site, onLogin) }
-                    if (!e.noVideo) TextButton(onClick = { recheck++ }) { Text("Try again") }
+            if (kind == Kind.NOTHING && needLogin == null) SectionCard {
+                Text(problem.ifBlank { "Nothing to download was found at this link." }, fontSize = 14.sp)
+                Text("If the page plays a video, the website finder can usually catch it.", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { onFinder(url.trim()) }) { Text("Find videos on this page") }
+                    TextButton(onClick = { recheck++ }) { Text("Try again") }
                 }
             }
-            if (mode == "gallery" && Media.siteOf(url) == Media.Site.INSTAGRAM && !Media.loggedIn(ctx, Media.Site.INSTAGRAM)) {
-                Text(
-                    "No login needed to start. If Instagram refuses, you can log in under Settings \u2192 Accounts (optional) and try again.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
 
-            if (mode == "gallery" && url.startsWith("http", ignoreCase = true)) {
-                GalleryGrid(
-                    posts = posts, picked = picked, loading = listing, more = more,
-                    error = listErr?.message, onRetry = { recheck++ }, onMore = { loadMore++ },
-                    login = listErr?.needsLogin?.let { s -> { LoginHint(s, onLogin) } }
-                )
-            }
-
-            SectionCard(title = "What to save") {
-                ChipRow(listOf("Video" to "video", "Audio only" to "audio", "Photos & all media" to "gallery"), mode) { mode = it }
-                when (mode) {
-                    "video" -> {
+            // ---- a single video (or audio) ----
+            if (kind == Kind.VIDEO) info?.let { inf ->
+                PreviewCard(inf, previews)
+                SectionCard(title = if (inf.hasVideo) "Video quality" else "Audio") {
+                    if (inf.hasVideo) {
+                        val common = listOf(2160, 1440, 1080, 720, 480, 360)
+                        val hs = inf.heights.distinct().filter { it in common }.ifEmpty { inf.heights.distinct().take(4) }
+                        fun label(h: Int) = if (h >= 2160) "4K" else if (h >= 1440) "2K" else "${h}p"
+                        fun size(h: Int) = inf.sizeAt[h]?.takeIf { it > 0 }?.let { " \u00B7 " + formatBytes(it) } ?: ""
                         val opts = buildList {
-                            add("Best" to "best")
-                            val hs = info?.heights?.distinct().orEmpty().ifEmpty { listOf(1080, 720, 480) }
-                            hs.filter { it in listOf(2160, 1440, 1080, 720, 480, 360) }.forEach { h ->
-                                add((if (h == 2160) "4K" else if (h == 1440) "2K" else "${h}p") to "h$h")
-                            }
+                            val top = inf.heights.maxOrNull()
+                            add(("Best" + (top?.let { " (${label(it)})" + size(it) } ?: "")) to "best")
+                            hs.filter { it != top }.forEach { h -> add(label(h) + size(h) to "h$h") }
                             add("Most compatible" to "compat")
                         }
-                        ChipRow(opts, quality) { quality = it }
+                        ChipRow(opts, fmt) { fmt = it }
                         Text(
-                            if (quality == "compat") "H.264 + AAC in MP4: plays on every phone and TV."
-                            else "Highest quality the site offers, saved as MP4 (video and audio joined by ffmpeg).",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            if (fmt == "compat") "H.264 + AAC in MP4: plays on every phone and TV."
+                            else if (fmt.startsWith("audio")) "Only the sound, without the picture."
+                            else "Saved as MP4; ffmpeg joins the picture and the sound.",
+                            fontSize = 12.sp, color = cs.onSurfaceVariant
                         )
-                        Toggle("Subtitles (all languages the video has)", subs) { subs = it }
+                        Text("Or audio only", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
                     }
-                    "audio" -> {
-                        ChipRow(listOf("MP3 (best quality)" to "audio_mp3", "M4A (original, no re-encode)" to "audio_m4a"), audioFmt) { audioFmt = it }
-                    }
-                    else -> {
-                        Text(
-                            if (Media.isProfile(url)) "Downloads every photo and video of this profile in the highest quality."
-                            else "Downloads every photo and video in this post, gallery or page in the highest quality.",
-                            fontSize = 13.sp
-                        )
-                        Toggle("Pack everything into one ZIP file", zip) { zip = it }
-                        if (picked.isEmpty()) NumField("Only the newest (number of posts, 0 = all)", limit, Modifier.fillMaxWidth()) { limit = it }
-                        Text("Pace (wait between the site's pages)", fontSize = 14.sp)
-                        ChipRow(listOf("Careful" to "careful", "Normal" to "normal", "Fast" to "fast"), pace) { pace = it }
-                        Text(
-                            when (pace) {
-                                "careful" -> "6\u201312 s between pages. Slowest, safest for your account."
-                                "fast" -> "1\u20132 s between pages. Quickest, but Instagram may block your account for a while if you download a lot."
-                                else -> "3\u20136 s between pages. Good balance."
-                            } + " Photos and videos themselves download at full speed; whole profiles include Reels.",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    val a = if (inf.audioSize > 0) " \u00B7 " + formatBytes(inf.audioSize) else ""
+                    ChipRow(listOf("MP3" to "audio_mp3", "M4A$a" to "audio_m4a"), fmt) { fmt = it }
+                    if (inf.hasSubs && !fmt.startsWith("audio")) Toggle("Subtitles (all languages the video has)", subs) { subs = it }
+                    Toggle("Boost with aria2c (16 connections)", boost) { boost = it }
                 }
-                if (info?.isPlaylist == true && mode != "gallery") Toggle("Whole playlist (${info.entries} items)", playlist) { playlist = it }
-                Toggle(if (mode == "gallery") "Boost videos with aria2c (16 connections per file)" else "Boost with aria2c (16 connections per file)", boost) { boost = it }
             }
 
-            SectionCard(title = "Save to") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = dir, onValueChange = { dir = it }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(20.dp))
-                    FilledTonalButton(onClick = { showDirs = true }) { Text("Browse") }
+            // ---- a playlist or channel ----
+            if (kind == Kind.PLAYLIST) info?.let { inf ->
+                PreviewCard(inf, previews)
+                SectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (inf.list.isEmpty()) "Playlist" else "${entryPicked.size} of ${inf.list.size} videos",
+                            style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
+                        )
+                        if (inf.list.isNotEmpty()) {
+                            if (entryPicked.size < inf.list.size) TextButton(onClick = { entryPicked.clear(); entryPicked.addAll(inf.list.indices) }) { Text("Select all") }
+                            if (entryPicked.isNotEmpty()) TextButton(onClick = { entryPicked.clear() }) { Text("Clear") }
+                        }
+                    }
+                    inf.list.forEachIndexed { i, e ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { if (i in entryPicked) entryPicked.remove(i) else entryPicked.add(i) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = i in entryPicked, onCheckedChange = { if (it) entryPicked.add(i) else entryPicked.remove(i) })
+                            Text(e.title, Modifier.weight(1f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (e.durationSec > 0) Text(formatDuration(e.durationSec), fontSize = 12.sp, color = cs.onSurfaceVariant)
+                        }
+                    }
                 }
-                WhenRow(startAt) { startAt = it }
+                SectionCard(title = "Quality for all") {
+                    ChipRow(listOf("Best" to "best", "1080p" to "h1080", "720p" to "h720", "480p" to "h480", "MP3" to "audio_mp3"), fmt) { fmt = it }
+                    Toggle("Boost with aria2c (16 connections)", boost) { boost = it }
+                }
             }
-            Text(
-                "Only download what you have the right to save. Copy-protected (DRM) streams can't be downloaded.",
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            // ---- photos of a post or gallery ----
+            if (kind == Kind.PHOTOS) {
+                GalleryGrid(posts, picked, listing, more, null, { recheck++ }, { loadMore++ }, null, previews, "items")
+                if (posts.sumOf { it.files } > 1) SectionCard { Toggle("Pack into one ZIP file", zip) { zip = it } }
+            }
+
+            // ---- a whole profile ----
+            if (kind == Kind.PROFILE) {
+                SectionCard {
+                    Text("\uD83D\uDC64  @$profileUser", style = MaterialTheme.typography.titleMedium)
+                    Media.siteOf(url)?.takeIf { Media.loggedIn(ctx, it) }?.let { s ->
+                        val who = Media.accountName(ctx, s)
+                        Text(if (who.isNotBlank()) "Connected as @$who" else "Connected to ${s.label}", fontSize = 12.sp, color = cs.primary)
+                    }
+                    if (posts.isNotEmpty()) Text("${posts.size}${if (more) "+" else ""} posts found", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    else if (listing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("What to download", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                    ChipRow(
+                        listOf("Everything (posts + reels)" to "posts,reels", "Posts only" to "posts", "Reels only" to "reels", "Pick from grid" to "pick"),
+                        if (pickMode) "pick" else include
+                    ) { if (it == "pick") pickMode = true else { pickMode = false; include = it } }
+                }
+                if (pickMode) GalleryGrid(posts, picked, listing, more, null, { recheck++ }, { loadMore++ }, null, previews, "posts")
+                SectionCard {
+                    Toggle("Pack everything into one ZIP file", zip) { zip = it }
+                    if (!pickMode) NumField("Only the newest (number of posts, 0 = all)", limit, Modifier.fillMaxWidth()) { limit = it }
+                    Text("Pace (wait between Instagram's pages)", fontSize = 14.sp)
+                    ChipRow(listOf("Careful" to "careful", "Normal" to "normal", "Fast" to "fast"), pace) { pace = it }
+                    Text(
+                        when (pace) {
+                            "careful" -> "6\u201312 s between pages. Slowest, safest for your account."
+                            "fast" -> "1\u20132 s between pages. Quickest, but Instagram may block your account for a while if you download a lot."
+                            else -> "3\u20136 s between pages. Good balance."
+                        } + " Photos and videos themselves download at full speed.",
+                        fontSize = 12.sp, color = cs.onSurfaceVariant
+                    )
+                    Toggle("Boost videos with aria2c (16 connections)", boost) { boost = it }
+                }
+            }
+
+            if (ready) {
+                SectionCard(title = "Save to") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = dir, onValueChange = { dir = it }, modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(20.dp))
+                        FilledTonalButton(onClick = { showDirs = true }) { Text("Browse") }
+                    }
+                    WhenRow(startAt) { startAt = it }
+                }
+                Text(
+                    "Only download what you have the right to save. Copy-protected (DRM) streams can't be downloaded.",
+                    fontSize = 11.sp, color = cs.onSurfaceVariant
+                )
+            }
         }
 
-        Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, color = LocalLook.current.bar ?: MaterialTheme.colorScheme.surface) {
+        if (ready) Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, color = LocalLook.current.bar ?: cs.surface) {
+            val inf = info
+            val ext = when (fmt) { "audio_mp3" -> ".mp3"; "audio_m4a" -> ".m4a"; else -> ".mp4" }
+            val label = when (kind) {
+                Kind.VIDEO -> if (fmt.startsWith("audio")) "Download audio" else "Download video"
+                Kind.PLAYLIST -> if (inf?.list.isNullOrEmpty()) "Download playlist" else "Download ${entryPicked.size} videos"
+                Kind.PHOTOS -> if (picked.isNotEmpty()) "Download ${picked.size} selected" else "Download all"
+                else -> when {
+                    pickMode -> if (picked.isEmpty()) "Pick posts above" else "Download ${picked.size} posts"
+                    include == "posts" -> "Download posts"
+                    include == "reels" -> "Download reels"
+                    else -> "Download everything"
+                }
+            }
             Button(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 shape = RoundedCornerShape(24.dp),
-                enabled = !checking,
+                enabled = !(kind == Kind.PROFILE && pickMode && picked.isEmpty()) && !(kind == Kind.PLAYLIST && inf?.list?.isNotEmpty() == true && entryPicked.isEmpty()),
                 onClick = {
                     val u = url.trim()
-                    if (!u.startsWith("http", ignoreCase = true)) {
-                        Toast.makeText(ctx, "Paste a link first", Toast.LENGTH_SHORT).show(); return@Button
-                    }
-                    val gallery = mode == "gallery"
-                    val chosen = posts.filter { it.key in picked }
-                    val fmt = if (mode == "audio") audioFmt else quality
-                    val ext = when (fmt) { "audio_mp3" -> ".mp3"; "audio_m4a" -> ".m4a"; else -> ".mp4" }
-                    val base = sanitizeName(
-                        info?.title ?: if (Media.isProfile(u)) u.trimEnd('/').substringAfterLast('/').substringBefore('?') else ""
-                    ).take(110).ifBlank { (if (gallery) "gallery-" else "video-") + System.currentTimeMillis() / 1000 }
-                    val name = when {
-                        gallery -> base
-                        playlist && info?.isPlaylist == true -> base
-                        else -> base + ext
-                    }
-                    val o = saved.copy(
-                        kind = if (gallery) KIND_GALLERY else KIND_MEDIA, url = u, dir = dir, fileName = name,
-                        mediaFormat = fmt, subs = subs, playlist = playlist && info?.isPlaylist == true,
-                        boost = boost, zip = zip, galleryPace = pace, galleryLimit = if (gallery && picked.isNotEmpty()) 0 else limit, title = info?.title ?: base,
-                        galleryPick = if (gallery && picked.isNotEmpty() && chosen.all { it.postUrl.isNotBlank() }) chosen.joinToString("\n") { it.postUrl } else "",
-                        galleryRange = if (gallery && picked.isNotEmpty() && chosen.any { it.postUrl.isBlank() }) chosen.flatMap { it.indices }.sorted().joinToString(",") else "",
-                        engine = EngineId.ARIA2, checksum = "", extraArgs = ""
-                    )
+                    val base = sanitizeName(inf?.title ?: if (kind == Kind.PROFILE) profileUser else "").take(110)
+                        .ifBlank { (if (kind == Kind.PHOTOS || kind == Kind.PROFILE) "gallery-" else "video-") + System.currentTimeMillis() / 1000 }
+                    val common = saved.copy(dir = dir, boost = boost, engine = EngineId.ARIA2, checksum = "", extraArgs = "")
                     Prefs.save(ctx, saved.copy(dir = dir))
-                    DownloadManager.enqueue(o, name, if (gallery) 0 else info?.sizeBest ?: 0, startAt)
+                    when (kind) {
+                        Kind.VIDEO -> {
+                            val o = common.copy(kind = KIND_MEDIA, url = u, fileName = base + ext, mediaFormat = fmt, subs = subs && inf?.hasSubs == true, playlist = false, title = base)
+                            DownloadManager.enqueue(o, base + ext, inf?.sizeBest ?: 0, startAt)
+                        }
+                        Kind.PLAYLIST -> {
+                            val list = inf?.list.orEmpty()
+                            if (list.isEmpty() || entryPicked.size == list.size) {
+                                val o = common.copy(kind = KIND_MEDIA, url = u, fileName = base, mediaFormat = fmt, playlist = true, title = base)
+                                DownloadManager.enqueue(o, base, 0, startAt)
+                            } else entryPicked.sorted().forEach { i ->
+                                val e = list[i]
+                                val n = sanitizeName(e.title).take(110).ifBlank { "video-$i" } + ext
+                                DownloadManager.enqueue(common.copy(kind = KIND_MEDIA, url = e.url, fileName = n, mediaFormat = fmt, playlist = false, title = e.title), n, 0, startAt)
+                            }
+                        }
+                        Kind.PHOTOS -> {
+                            val some = picked.isNotEmpty() && picked.size < posts.size
+                            val range = if (some) posts.filter { it.key in picked }.flatMap { it.indices }.sorted().joinToString(",") else ""
+                            val o = common.copy(kind = KIND_GALLERY, url = u, fileName = base, zip = zip && posts.sumOf { it.files } > 1, galleryRange = range, title = base)
+                            DownloadManager.enqueue(o, base, 0, startAt)
+                        }
+                        else -> {
+                            val chosen = posts.filter { it.key in picked }
+                            val byLink = pickMode && chosen.isNotEmpty() && chosen.all { it.postUrl.isNotBlank() }
+                            val o = common.copy(
+                                kind = KIND_GALLERY, url = u, fileName = base, zip = zip, title = base, galleryPace = pace,
+                                galleryLimit = if (pickMode) 0 else limit, galleryInclude = if (pickMode) "" else include,
+                                galleryPick = if (byLink) chosen.joinToString("\n") { it.postUrl } else "",
+                                galleryRange = if (pickMode && !byLink && chosen.isNotEmpty()) chosen.flatMap { it.indices }.sorted().joinToString(",") else ""
+                            )
+                            DownloadManager.enqueue(o, base, 0, startAt)
+                        }
+                    }
                     onStarted()
                 }
             ) {
-                Text(
-                    if (startAt > 0) "Schedule for " + Schedule.label(startAt)
-                    else when (mode) {
-                        "audio" -> "Download audio"
-                        "gallery" -> if (picked.isNotEmpty()) "Download ${picked.size} selected" else "Download everything"
-                        else -> "Download video"
-                    },
-                    Modifier.padding(vertical = 6.dp), fontSize = 16.sp
-                )
+                Text(if (startAt > 0) "Schedule for " + Schedule.label(startAt) else label, Modifier.padding(vertical = 6.dp), fontSize = 16.sp)
             }
         }
     }
@@ -331,23 +423,28 @@ internal fun Toggle(text: String, value: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/** Shown only when a site refused without a login. After logging in, the screen reads the link again by itself. */
 @Composable
-private fun LoginHint(site: Media.Site, onLogin: (Media.Site) -> Unit) {
-    Text(
-        (if (site == Media.Site.INSTAGRAM)
-            "Instagram only shows whole profiles to logged-in users, even public ones. (Online tools work without " +
-                "your login because they use their own accounts on their servers.) Log in once to download profiles; "
-        else "${site.label} often hides content from apps that are not logged in. You can log in once (optional); ") +
-            "you type your password on ${site.label}'s own page and Master DM never sees it.",
-        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    FilledTonalButton(onClick = { onLogin(site) }) { Text("Log in to ${site.label}") }
+private fun LoginCard(site: Media.Site, onLogin: (Media.Site) -> Unit) {
+    SectionCard {
+        Text(
+            if (site == Media.Site.INSTAGRAM) "Instagram shows whole profiles only to logged-in users, even public ones."
+            else "${site.label} didn't show this without a login.",
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(
+            "Log in once: you type your password on ${site.label}'s own page, Master DM never sees it, " +
+                "and it carries on by itself afterwards.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FilledTonalButton(onClick = { onLogin(site) }) { Text("Log in to ${site.label}") }
+    }
 }
 
 @Composable
-private fun PreviewCard(info: Media.Info) {
-    val thumb by produceState<ImageBitmap?>(null, info.thumbnail) {
-        value = withContext(Dispatchers.IO) { loadImage(info.thumbnail) }
+private fun PreviewCard(info: Media.Info, previews: Boolean = true) {
+    val thumb by produceState<ImageBitmap?>(null, info.thumbnail, previews) {
+        value = if (previews) withContext(Dispatchers.IO) { loadImage(info.thumbnail) } else null
     }
     SectionCard {
         Box(
@@ -384,16 +481,17 @@ private fun loadImage(url: String): ImageBitmap? = runCatching {
 @Composable
 private fun GalleryGrid(
     posts: List<Media.GalleryPost>, picked: MutableList<String>, loading: Boolean, more: Boolean,
-    error: String?, onRetry: () -> Unit, onMore: () -> Unit, login: (@Composable () -> Unit)?
+    error: String?, onRetry: () -> Unit, onMore: () -> Unit, login: (@Composable () -> Unit)?,
+    previews: Boolean = true, noun: String = "posts"
 ) {
     val cs = MaterialTheme.colorScheme
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    posts.isEmpty() && loading -> "Loading posts..."
-                    posts.isEmpty() -> "Posts"
-                    picked.isEmpty() -> "${posts.size} posts${if (more) "+" else ""} \u00B7 tap to pick, or download all"
+                    posts.isEmpty() && loading -> "Loading $noun..."
+                    posts.isEmpty() -> noun.replaceFirstChar { it.uppercase() }
+                    picked.isEmpty() -> "${posts.size} $noun${if (more) "+" else ""} \u00B7 tap to pick, or download all"
                     else -> "${picked.size} of ${posts.size} picked"
                 },
                 style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
@@ -419,10 +517,11 @@ private fun GalleryGrid(
                             .background(cs.surfaceContainerHighest)
                             .clickable { if (on) picked.remove(p.key) else picked.add(p.key) }
                     ) {
-                        val img by produceState<ImageBitmap?>(null, p.thumb) {
-                            value = withContext(Dispatchers.IO) { loadThumb(p.thumb) }
+                        val img by produceState<ImageBitmap?>(null, p.thumb, previews) {
+                            value = if (previews) withContext(Dispatchers.IO) { loadThumb(p.thumb) } else null
                         }
                         img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            ?: Text(if (p.videos > 0) "\u25B6" else "\uD83D\uDCF7", fontSize = 22.sp, color = cs.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
                         if (p.videos > 0 || p.files > 1) {
                             Text(
                                 buildString { if (p.videos > 0) append("\u25B6"); if (p.files > 1) append(" ${p.files}") }.trim(),

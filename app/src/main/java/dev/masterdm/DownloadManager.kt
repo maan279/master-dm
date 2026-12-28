@@ -176,6 +176,13 @@ object DownloadManager {
         Schedule.arm(app, _jobs.value)
     }
 
+    /** After logging in to a site: start again the downloads that failed because the site wanted a login. */
+    fun retryLoginFailures(site: Media.Site) {
+        _jobs.value.filter {
+            it.status == JobStatus.FAILED && Media.siteOf(it.opts.url) == site && it.message.contains("log in", ignoreCase = true)
+        }.forEach { start(it.id) }
+    }
+
     /** Called by the alarm: makes sure the list is loaded so due downloads start. */
     fun wake(ctx: Context) {
         init(ctx)

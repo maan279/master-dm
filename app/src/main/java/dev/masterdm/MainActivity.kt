@@ -89,6 +89,7 @@ fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutabl
     var tab by remember { mutableIntStateOf(0) }
     var homeMode by remember { mutableStateOf("HUB") }  // HUB, FILE, SOCIAL, BROWSER
     var socialUrl by remember { mutableStateOf<String?>(null) }
+    var finderUrl by remember { mutableStateOf<String?>(null) }
     var loginSite by remember { mutableStateOf<Media.Site?>(null) }
     val jobs by DownloadManager.jobs.collectAsState()
     val running = jobs.count { it.status == JobStatus.RUNNING }
@@ -136,7 +137,10 @@ fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutabl
     }
 
     loginSite?.let { site ->
-        LoginScreen(site) { loginSite = null }
+        LoginScreen(site) { ok ->
+            loginSite = null
+            if (ok) DownloadManager.retryLoginFailures(site)
+        }
         return
     }
 
@@ -179,12 +183,13 @@ fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutabl
                         Box(Modifier.weight(1f)) { HomeScreen(shared, jobs) { tab = 1; homeMode = "HUB" } }
                     }
                     "SOCIAL" -> SocialScreen(socialUrl, onStarted = { tab = 1; homeMode = "HUB"; socialUrl = null },
-                        onBack = { homeMode = "HUB"; socialUrl = null }, onLogin = { loginSite = it })
-                    "BROWSER" -> BrowserScreen(onStarted = { tab = 1 }, onBack = { homeMode = "HUB" },
-                        onSmart = { socialUrl = it; homeMode = "SOCIAL" })
+                        onBack = { homeMode = "HUB"; socialUrl = null }, onLogin = { loginSite = it },
+                        onUrl = { socialUrl = it }, onFinder = { finderUrl = it; homeMode = "BROWSER" })
+                    "BROWSER" -> BrowserScreen(onStarted = { tab = 1 }, onBack = { homeMode = "HUB"; finderUrl = null },
+                        onSmart = { socialUrl = it; homeMode = "SOCIAL" }, initialUrl = finderUrl)
                     else -> HomeHub(jobs) { mode, url -> if (url != null) { if (mode == "SOCIAL") socialUrl = url else shared.value = url }; homeMode = mode }
                 }
-                1 -> DownloadsScreen(jobs)
+                1 -> DownloadsScreen(jobs, onLogin = { loginSite = it })
                 2 -> SettingsScreen(onLogin = { loginSite = it })
                 else -> AboutScreen()
             }

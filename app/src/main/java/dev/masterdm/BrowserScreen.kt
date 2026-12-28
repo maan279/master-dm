@@ -1,5 +1,6 @@
 package dev.masterdm
 
+import androidx.compose.runtime.LaunchedEffect
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Handler
@@ -127,7 +128,7 @@ private const val SCAN_JS = """
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
-fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -> Unit) {
+fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -> Unit, initialUrl: String? = null) {
     val ctx = LocalContext.current
     val found = remember { mutableStateListOf<FoundMedia>() }
     var address by remember { mutableStateOf("") }
@@ -157,7 +158,12 @@ fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -
         }
         found.clear(); drm = false
         web?.loadUrl(u)
+    }    // Opened from the social screen with a page that had no downloadable media: load it straight away.
+    LaunchedEffect(web, initialUrl) {
+        val u = initialUrl
+        if (web != null && !u.isNullOrBlank() && pageUrl.isBlank()) go(u)
     }
+
 
     DisposableEffect(Unit) { onDispose { val w = web; web = null; w?.apply { stopLoading(); loadUrl("about:blank"); destroy() } } }
 
@@ -286,12 +292,12 @@ private fun startFound(ctx: android.content.Context, f: FoundMedia) {
 /** Log in on the site's own page; once its session cookie appears, it is saved for yt-dlp and gallery-dl. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun LoginScreen(site: Media.Site, onDone: () -> Unit) {
+fun LoginScreen(site: Media.Site, onDone: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var status by remember { mutableStateOf("Log in on ${site.label}'s page below. Master DM never sees your password.") }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            BackBar("Log in to ${site.label}", onDone)
+            BackBar("Log in to ${site.label}") { onDone(false) }
         }
         Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
@@ -333,7 +339,8 @@ fun LoginScreen(site: Media.Site, onDone: () -> Unit) {
                             Media.saveCookies(ctx, site, all)
                             status = "Logged in."
                             Toast.makeText(ctx, "Logged in to ${site.label}", Toast.LENGTH_SHORT).show()
-                            onDone()
+                            Thread { Media.rememberAccountName(ctx.applicationContext, site, all) }.start()
+                            onDone(true)
                         }
                     }
                 }
