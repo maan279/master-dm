@@ -70,6 +70,8 @@
 
 ## 🆕 What's new in 3.0
 
+- 🪄 **One box for any link**: paste anything on Home and Master DM opens the right screen; every screen then shows only the options that fit (real qualities with sizes, photo grid, profile choices).
+- 🧲 **Torrent screen** for magnet links and .torrent files.
 - 🎬 **Video & audio downloads from 1,000+ sites**: YouTube, Instagram, TikTok, Facebook, X (Twitter), Reddit, Vimeo and many more, up to **4K**, as MP4 or MP3, without watermarks where the site offers a clean file.
 - 👤 **Whole Instagram profiles**: posts *and* reels in the highest quality, packed into **one ZIP**, or pick single posts from a **thumbnail preview grid**.
 - 🔍 **Website video finder**: open any page, press play, and Master DM lists the videos it finds, even when there is no download button.
@@ -124,18 +126,18 @@ The Home tab asks what you want to download:
 | ⚡ **Big file (six engines)** | Direct links: ISOs, APKs, ZIPs, games, backups. |
 | 🧲 **Torrent** | Magnet links and `.torrent` files. |
 
-Copied a link? A **Download this?** card appears at the top, and shared links open the right screen by themselves.
+Or just use the **Paste any link** box at the top: Master DM works out what the link is and opens the right screen. Links shared from other apps are handled the same way.
 
 ## 🎬 Videos, photos & whole profiles
 
-1. Paste a link in **Social video & photo**. Master DM shows a preview (thumbnail, title, length, best quality).
-2. Choose **Video** (Best, 4K, 1080p... or *Most compatible*), **Audio only** (MP3 or M4A) or **Photos & all media**.
-3. For a **profile**, the posts load as a **grid of thumbnails**: tap the ones you want, or press **Download everything** (posts + reels, optionally as one ZIP).
+1. Paste a link. Master DM reads it and shows a preview (thumbnail, title, length).
+2. You only see what that link offers: for a **video**, its real qualities with sizes (Best, 4K, 1080p... or *Most compatible*) and audio only (MP3 or M4A); for a **photo post**, its photos; for a **playlist**, its videos to tick.
+3. For a **profile**, choose **Everything**, **Posts only**, **Reels only** or **Pick from grid** (thumbnails you tap), optionally as one ZIP.
 4. Leave **Boost with aria2c** on for 16 connections per file.
 
 **Instagram tips**
 
-- Instagram shows whole profiles only to logged-in users, even public ones. Log in once under **Settings → Accounts** (you type your password on Instagram's own page). Single public posts and reels often work without logging in.
+- Instagram shows whole profiles only to logged-in users, even public ones. Master DM asks only when Instagram refuses: tap **Log in** (you type your password on Instagram's own page) and it carries on by itself. Single public posts and reels often work without logging in.
 - **Pace** sets the wait between Instagram pages: *Careful* (6-12 s), *Normal* (3-6 s) or *Fast* (1-2 s). Fast is quickest but Instagram may block your account for a while if you download a lot.
 - Photos come in the largest size Instagram keeps (up to 1440 px wide).
 
