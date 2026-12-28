@@ -90,6 +90,7 @@ fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutabl
     var homeMode by remember { mutableStateOf("HUB") }  // HUB, FILE, SOCIAL, BROWSER
     var socialUrl by remember { mutableStateOf<String?>(null) }
     var finderUrl by remember { mutableStateOf<String?>(null) }
+    var torrentUrl by remember { mutableStateOf<String?>(null) }
     var loginSite by remember { mutableStateOf<Media.Site?>(null) }
     val jobs by DownloadManager.jobs.collectAsState()
     val running = jobs.count { it.status == JobStatus.RUNNING }
@@ -99,9 +100,12 @@ fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutabl
     LaunchedEffect(shared.value) {
         val s = shared.value ?: return@LaunchedEffect
         tab = 0
-        if (isSocialLink(s)) {
-            socialUrl = s; shared.value = null; homeMode = "SOCIAL"
-        } else homeMode = "FILE"
+        if (homeMode == "FILE") return@LaunchedEffect // the Big file screen picks it up itself
+        when (val mode = routeLink(s)) {
+            "SOCIAL" -> { socialUrl = s; shared.value = null; homeMode = mode }
+            "TORRENT" -> { torrentUrl = s; shared.value = null; homeMode = mode }
+            else -> homeMode = "FILE"
+        }
     }
     // Widget buttons. The clipboard can only be read once the window has focus, so wait a moment.
     LaunchedEffect(widgetNav.value) {
@@ -180,14 +184,27 @@ fun App(shared: MutableState<String?>, widgetNav: MutableState<String?> = mutabl
                 0 -> when (homeMode) {
                     "FILE" -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                         BackBar("Big file \u00B7 six engines") { homeMode = "HUB" }
-                        Box(Modifier.weight(1f)) { HomeScreen(shared, jobs) { tab = 1; homeMode = "HUB" } }
+                        Box(Modifier.weight(1f)) {
+                            HomeScreen(shared, jobs, onStarted = { tab = 1; homeMode = "HUB" },
+                                onSmart = { socialUrl = it; homeMode = "SOCIAL" },
+                                onTorrent = { torrentUrl = it; homeMode = "TORRENT" })
+                        }
                     }
+                    "TORRENT" -> TorrentScreen(torrentUrl, onStarted = { tab = 1; homeMode = "HUB"; torrentUrl = null },
+                        onBack = { homeMode = "HUB"; torrentUrl = null })
                     "SOCIAL" -> SocialScreen(socialUrl, onStarted = { tab = 1; homeMode = "HUB"; socialUrl = null },
                         onBack = { homeMode = "HUB"; socialUrl = null }, onLogin = { loginSite = it },
                         onUrl = { socialUrl = it }, onFinder = { finderUrl = it; homeMode = "BROWSER" })
                     "BROWSER" -> BrowserScreen(onStarted = { tab = 1 }, onBack = { homeMode = "HUB"; finderUrl = null },
                         onSmart = { socialUrl = it; homeMode = "SOCIAL" }, initialUrl = finderUrl)
-                    else -> HomeHub(jobs) { mode, url -> if (url != null) { if (mode == "SOCIAL") socialUrl = url else shared.value = url }; homeMode = mode }
+                    else -> HomeHub(jobs) { mode, url ->
+                        if (url != null) when (mode) {
+                            "SOCIAL" -> socialUrl = url
+                            "TORRENT" -> torrentUrl = url
+                            else -> shared.value = url
+                        }
+                        homeMode = mode
+                    }
                 }
                 1 -> DownloadsScreen(jobs, onLogin = { loginSite = it })
                 2 -> SettingsScreen(onLogin = { loginSite = it })

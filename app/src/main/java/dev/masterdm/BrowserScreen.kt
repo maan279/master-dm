@@ -1,5 +1,6 @@
 package dev.masterdm
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.LaunchedEffect
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -64,12 +65,20 @@ internal fun browserUserAgent(ctx: android.content.Context): String =
  * stamp on requests (Meta's sites leave in-app browsers blank). A root-only switch file
  * (files/webdebug) turns on page inspection so a failing page can be diagnosed.
  */
+/**
+ * Puts the WebView in a frame that Compose sizes, and lets it fill exactly that frame. A bare WebView
+ * has wrap-content height (the page then sees a 0px-tall screen and sites like Instagram stay blank),
+ * and making the WebView itself match-parent lets it spill over the bars above it.
+ */
+internal fun framed(w: WebView): android.widget.FrameLayout =
+    android.widget.FrameLayout(w.context).apply {
+        clipChildren = true
+        addView(w, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
 internal fun prepareWebView(w: WebView) {
     val ctx = w.context
-    // Fill the space Compose gives it. The default (wrap-content height) makes the page see a
-    // 0px-tall screen: CSS 100vh/100% become 0 and sites like Instagram render completely blank.
-    w.layoutParams = android.view.ViewGroup.LayoutParams(
-        android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
     w.settings.userAgentString = browserUserAgent(ctx)
     runCatching {
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
@@ -181,9 +190,9 @@ fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { c ->
-                    WebView(c).apply {
+                    framed(WebView(c).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = true
@@ -225,7 +234,7 @@ fun BrowserScreen(onStarted: () -> Unit, onBack: () -> Unit, onSmart: (String) -
                             }
                         }
                         postDelayed(tick, 3000)
-                    }
+                    })
                 }
             )
             if (pageUrl.isEmpty()) {
@@ -300,8 +309,8 @@ fun LoginScreen(site: Media.Site, onDone: (Boolean) -> Unit) {
             BackBar("Log in to ${site.label}") { onDone(false) }
         }
         Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { c ->
-            WebView(c).apply {
+        AndroidView(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(), factory = { c ->
+            framed(WebView(c).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 @Suppress("DEPRECATION")
@@ -345,7 +354,7 @@ fun LoginScreen(site: Media.Site, onDone: (Boolean) -> Unit) {
                     }
                 }
                 loadUrl(site.loginUrl)
-            }
+            })
         })
     }
 }

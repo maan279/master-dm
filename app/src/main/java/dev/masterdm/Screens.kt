@@ -129,22 +129,51 @@ fun HomeHub(jobs: List<DlJob>, onPick: (mode: String, url: String?) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         HeroCard(jobs)
-        clip?.let { link ->
-            SectionCard {
-                Text("Copied link", style = MaterialTheme.typography.titleSmall)
-                Text(link, fontSize = 12.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onPick(if (isSocialLink(link)) "SOCIAL" else "FILE", link) }) { Text("Download this") }
-                    TextButton(onClick = { clip = null }) { Text("Dismiss") }
-                }
+        // One box for any link: Master DM works out what it is and opens the right screen.
+        var box by remember { mutableStateOf("") }
+        var routing by remember { mutableStateOf(false) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        fun go(link: String) {
+            val l = link.trim()
+            if (l.isEmpty()) return
+            routing = true
+            scope.launch {
+                val mode = routeLink(l)
+                routing = false; box = ""
+                onPick(mode, l)
             }
         }
-        Text("What do you want to download?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
+        SectionCard {
+            OutlinedTextField(
+                value = box, onValueChange = { box = it.trim() }, singleLine = true,
+                label = { Text("Paste any link") },
+                placeholder = { Text("Video, profile, file or magnet") },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { go(box) })
+            )
+            if (routing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (box.isNotEmpty()) Button(onClick = { go(box) }, enabled = !routing) { Text("Continue") }
+                else FilledTonalButton(onClick = {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val t = runCatching { cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty() }.getOrDefault("")
+                    Regex("""(?i)(https?|ftp)://\S+|magnet:\?\S+""").find(t)?.value?.let { go(it) }
+                        ?: Toast.makeText(ctx, "No link copied", Toast.LENGTH_SHORT).show()
+                }, enabled = !routing) { Text("Paste & go") }
+                clip?.takeIf { box.isEmpty() }?.let { link ->
+                    Text(link.removePrefix("https://").removePrefix("www.").take(40), fontSize = 12.sp, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                }
+            }
+            Text("Master DM works out what the link is and opens the right screen.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("Or choose", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
         val tiles = listOf(
             Tile("\uD83C\uDFAC", "Social video & photo", "YouTube, Instagram, TikTok, Facebook, X and 1,000+ sites. Best quality, audio, whole profiles.", "SOCIAL"),
             Tile("\uD83D\uDD0D", "Find videos on a website", "Open any page, play the video, pick it from the list.", "BROWSER"),
             Tile("\u26A1", "Big file", "Six engines with many connections: apps, games, ISOs.", "FILE"),
-            Tile("\uD83E\uDDF2", "Torrent or magnet", "Paste a magnet link; aria2 downloads it.", "FILE")
+            Tile("\uD83E\uDDF2", "Torrent or magnet", "Magnet links and .torrent files; aria2 downloads them.", "TORRENT")
         )
         tiles.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -185,7 +214,10 @@ private fun HubTile(t: Tile, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -> Unit) {
+fun HomeScreen(
+    shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -> Unit,
+    onSmart: (String) -> Unit = {}, onTorrent: (String) -> Unit = {}
+) {
     val ctx = LocalContext.current
     var o by remember { mutableStateOf(Prefs.load(ctx)) }
     var probe by remember { mutableStateOf<ProbeResult?>(null) }
@@ -219,6 +251,9 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
         }
     }
 
+    // A magnet or .torrent link belongs on the torrent screen.
+    LaunchedEffect(o.url) { if (isTorrent(o.url)) { val u = o.url.trim(); o = o.copy(url = ""); onTorrent(u) } }
+    val hasLink = o.url.trim().let { it.startsWith("http", true) || it.startsWith("ftp", true) }
     val name = o.fileName.ifBlank { probe?.name ?: deriveName(o.url) }
     val sp = Engines.spec(o.engine)
     val mode = NetMode.of(o.netMode)
@@ -275,8 +310,23 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
                     val t = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty().trim()
                     if (t.isNotEmpty()) o = o.copy(url = t, fileName = "")
                 }) { Text("Paste") }
-                OutlinedButton(onClick = { o = o.copy(url = "", fileName = "") }) { Text("Clear") }
+                if (o.url.isNotEmpty()) OutlinedButton(onClick = { o = o.copy(url = "", fileName = "") }) { Text("Clear") }
             }
+            if (!hasLink) Text(
+                "Paste a direct link to a file (app, game, ISO, ZIP, video file...). Master DM checks its size and " +
+                    "whether it can use many connections, then shows the options.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (hasLink && probe?.isPage == true) SectionCard {
+            Text("This link opens a web page, not a file.", style = MaterialTheme.typography.titleSmall)
+            Text("If the page has a video or photos, the smart reader can find them.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(onClick = { onSmart(o.url.trim()) }) { Text("Look for videos & photos on it") }
+        }
+
+        if (hasLink) {
+        SectionCard(title = "File") {
             val info = when {
                 isTorrent(o.url) -> "Torrent / magnet link: aria2 will download it and stop sharing when it finishes."
                 probing -> "Checking link..."
@@ -397,9 +447,10 @@ fun HomeScreen(shared: MutableState<String?>, jobs: List<DlJob>, onStarted: () -
             modifier = Modifier.fillMaxWidth(),
             onClick = { sendToAdm(ctx, o.url.trim()) }
         ) { Text("Send link to ADM instead") }
+        }
     }
 
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
+    if (hasLink) Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
         Button(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             shape = RoundedCornerShape(24.dp),
@@ -929,4 +980,17 @@ fun SettingsScreen(onLogin: (Media.Site) -> Unit = {}) {
             )
         }
     }
+}
+
+
+/** Decides which screen a link belongs on: TORRENT, SOCIAL (videos, posts, pages) or FILE (a direct file). */
+suspend fun routeLink(link: String): String {
+    val u = link.trim()
+    if (isTorrent(u)) return "TORRENT"
+    if (isSocialLink(u)) return "SOCIAL"
+    if (!u.startsWith("http", true)) return "FILE"
+    val fileExt = Regex("""\.(apk|xapk|zip|rar|7z|tar|gz|xz|iso|img|exe|msi|dmg|deb|bin|pdf|mp4|mkv|avi|mov|webm|mp3|flac|m4a|jpg|jpeg|png|gif|epub)$""", RegexOption.IGNORE_CASE)
+    if (fileExt.containsMatchIn(u.substringBefore('?').substringBefore('#'))) return "FILE"
+    val p = probeUrl(u, emptyList(), "")
+    return if (p.error == null && !p.isPage) "FILE" else "SOCIAL"
 }

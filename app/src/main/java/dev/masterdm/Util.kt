@@ -61,7 +61,10 @@ fun deriveName(url: String): String {
 fun sanitizeName(n: String): String =
     n.trim().replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").trim('.', ' ')
 
-data class ProbeResult(val size: Long, val name: String?, val ranges: Boolean, val error: String? = null)
+data class ProbeResult(val size: Long, val name: String?, val ranges: Boolean, val error: String? = null, val type: String = "") {
+    /** The link opens a web page rather than a file. */
+    val isPage: Boolean get() = type.startsWith("text/html", true) || type.startsWith("application/xhtml", true)
+}
 
 /** Quick HEAD (falling back to a 1-byte ranged GET) to learn size, file name and resume support. */
 suspend fun probeUrl(url: String, headers: List<String>, userAgent: String): ProbeResult =
@@ -91,7 +94,7 @@ suspend fun probeUrl(url: String, headers: List<String>, userAgent: String): Pro
                 ?: deriveName(c.url.toString())
             val ranges = c.responseCode == 206 ||
                 c.getHeaderField("Accept-Ranges")?.contains("bytes", true) == true
-            return ProbeResult(size.coerceAtLeast(0), sanitizeName(name), ranges)
+            return ProbeResult(size.coerceAtLeast(0), sanitizeName(name), ranges, type = c.contentType.orEmpty())
         }
 
         try {
